@@ -1,0 +1,5 @@
+# Environment variables (never commit credentials)
+.env
+.env.*
+
+backend/oracleJdk-27/
