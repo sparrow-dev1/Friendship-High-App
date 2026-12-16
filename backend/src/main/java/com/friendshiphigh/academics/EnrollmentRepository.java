@@ -1,0 +1,47 @@
+package com.friendshiphigh.academics;
+
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
+
+    boolean existsByStudentIdAndTermId(Long studentId, Long termId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    Optional<Enrollment> findWithDetailsById(Long id);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    Optional<Enrollment> findByStudentIdAndTermId(Long studentId, Long termId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findByTermIdAndSchoolClassIdOrderByStudentLastNameAscStudentFirstNameAsc(Long termId, Long classId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscStudentLastNameAsc(Long termId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findByStudentIdOrderByEnrolledDateDesc(Long studentId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findByTermIdAndStudentIdIn(Long termId, List<Long> studentIds);
+
+    long countByTermIdAndSchoolClassId(Long termId, Long classId);
+
+    /** True when the enrollment belongs to the student linked to the given portal user. */
+    boolean existsByIdAndStudentUserId(Long id, Long userId);
+
+    /** True when the given portal user is a registered guardian of the enrolled student. */
+    @Query("""
+            select case when count(sg) > 0 then true else false end
+            from Enrollment e, StudentGuardian sg
+            where e.id = :enrollmentId
+              and sg.student = e.student
+              and sg.parent.user.id = :userId
+            """)
+    boolean isGuardianOfEnrollment(@Param("enrollmentId") Long enrollmentId, @Param("userId") Long userId);
+}
