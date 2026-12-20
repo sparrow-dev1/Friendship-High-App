@@ -1,0 +1,775 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { academicsApi, headApi } from '../../api/endpoints';
+import {
+  SchoolClassResponse,
+  StaffDirectoryItem,
+  StaffEmploymentType,
+} from '../../api/types';
+import { useTheme } from '../../theme/ThemeContext';
+import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
+
+// ------------------------------------------------------------------ Shared Lightweight Dropdown
+
+interface DropdownOption {
+  value: string;
+  label: string;
+}
+
+function SelectDropdown({
+  label,
+  value,
+  placeholder,
+  options,
+  onSelect,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  options: DropdownOption[];
+  onSelect: (val: string) => void;
+}) {
+  const { colors } = useTheme();
+  const [open, setOpen] = useState(false);
+  const selectedLabel = options.find((o) => o.value === value)?.label ?? '';
+
+  return (
+    <View style={styles.section}>
+      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>{label}</Text>
+      <Pressable
+        onPress={() => setOpen((prev) => !prev)}
+        style={[
+          styles.dropdownTrigger,
+          { backgroundColor: colors.inputBg, borderColor: colors.border },
+        ]}
+      >
+        <Text
+          style={[
+            TYPOGRAPHY.body,
+            { color: selectedLabel ? colors.textPrimary : colors.textSecondary, flex: 1 },
+          ]}
+          numberOfLines={1}
+        >
+          {selectedLabel || placeholder}
+        </Text>
+        <Ionicons
+          name={open ? 'chevron-up' : 'chevron-down'}
+          size={16}
+          color={colors.textSecondary}
+        />
+      </Pressable>
+      {open ? (
+        <View
+          style={[
+            styles.dropdownMenu,
+            { backgroundColor: colors.background, borderColor: colors.border },
+          ]}
+        >
+          <ScrollView style={styles.dropdownScroll} nestedScrollEnabled>
+            {options.length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, styles.dropdownEmpty, { color: colors.textSecondary }]}>
+                No options available
+              </Text>
+            ) : (
+              options.map((opt) => {
+                const active = opt.value === value;
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => {
+                      onSelect(opt.value);
+                      setOpen(false);
+                    }}
+                    style={[
+                      styles.dropdownOption,
+                      {
+                        backgroundColor: active ? colors.pillBg : 'transparent',
+                        borderBottomColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        TYPOGRAPHY.body,
+                        {
+                          color: colors.textPrimary,
+                          fontWeight: active ? '700' : '400',
+                        },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ Add Student Modal
+
+interface AddStudentModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onCreated: (message: string) => void;
+}
+
+export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModalProps) {
+  const { colors } = useTheme();
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [gender, setGender] = useState<'FEMALE' | 'MALE'>('FEMALE');
+  const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<number | undefined>(undefined);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setError(null);
+    void academicsApi
+      .getClasses(true)
+      .then((list) => {
+        setClasses(list);
+        if (list.length > 0 && selectedClassId === undefined) {
+          setSelectedClassId(list[0].id);
+        }
+      })
+      .catch(() => {});
+  }, [visible, selectedClassId]);
+
+  const handleSubmit = async () => {
+    if (!firstName.trim() || !lastName.trim()) {
+      setError('Enter both first name and last name.');
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await headApi.createStudent({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        gender,
+        classId: selectedClassId,
+      });
+      setFirstName('');
+      setLastName('');
+      onCreated(`Added student ${created.fullName} (${created.studentCode}).`);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add student.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+            Add New Student
+          </Text>
+          {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
+
+          <TextInput
+            value={firstName}
+            onChangeText={setFirstName}
+            placeholder="First name(s)"
+            placeholderTextColor={colors.textSecondary}
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+            ]}
+          />
+          <TextInput
+            value={lastName}
+            onChangeText={setLastName}
+            placeholder="Surname"
+            placeholderTextColor={colors.textSecondary}
+            style={[
+              styles.input,
+              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+            ]}
+          />
+
+          <View style={styles.row}>
+            {(['FEMALE', 'MALE'] as const).map((g) => {
+              const active = gender === g;
+              return (
+                <Pressable
+                  key={g}
+                  onPress={() => setGender(g)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                      borderColor: active ? colors.primaryButtonBg : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      { color: active ? colors.primaryButtonText : colors.textPrimary },
+                    ]}
+                  >
+                    {g === 'FEMALE' ? 'Female' : 'Male'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {classes.length > 0 ? (
+            <View style={styles.section}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Assign Class</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+                {classes.map((cls) => {
+                  const active = selectedClassId === cls.id;
+                  return (
+                    <Pressable
+                      key={cls.id}
+                      onPress={() => setSelectedClassId(cls.id)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                          borderColor: active ? colors.primaryButtonBg : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: active ? colors.primaryButtonText : colors.textPrimary },
+                        ]}
+                      >
+                        {cls.displayName}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          <View style={styles.row}>
+            <Pressable
+              onPress={onClose}
+              style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+            </Pressable>
+            <Pressable
+              disabled={submitting}
+              onPress={() => void handleSubmit()}
+              style={[
+                styles.primaryBtn,
+                styles.flex,
+                { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                {submitting ? 'Adding...' : 'Add Student'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ Add Staff Modal
+
+interface AddStaffModalProps {
+  visible: boolean;
+  onClose: () => void;
+  onCreated: (message: string) => void;
+}
+
+const TITLE_OPTIONS: DropdownOption[] = [
+  { value: 'Mr', label: 'Mr' },
+  { value: 'Mrs', label: 'Mrs' },
+  { value: 'Ms', label: 'Ms' },
+  { value: 'Miss', label: 'Miss' },
+  { value: 'Dr', label: 'Dr' },
+  { value: 'Rev', label: 'Rev' },
+  { value: 'Sgt', label: 'Sgt' },
+  { value: 'Br', label: 'Br' },
+  { value: 'Sr', label: 'Sr' },
+];
+
+const TEACHING_DEPARTMENT_OPTIONS: DropdownOption[] = [
+  { value: 'Commercials', label: 'Commercials' },
+  { value: 'Humanities', label: 'Humanities' },
+  { value: 'Languages', label: 'Languages' },
+  { value: 'Practicals 1', label: 'Practicals 1' },
+  { value: 'Practicals 2', label: 'Practicals 2' },
+  { value: 'Sciences', label: 'Sciences' },
+  { value: 'Guidance & Counseling', label: 'Guidance & Counseling' },
+  { value: 'Sports', label: 'Sports' },
+];
+
+const CONTRACT_DEPARTMENT_OPTIONS: DropdownOption[] = [
+  ...TEACHING_DEPARTMENT_OPTIONS,
+  { value: 'Administration', label: 'Administration' },
+  { value: 'Non-Teaching', label: 'Non-Teaching' },
+];
+
+const ADMIN_ROLE_OPTIONS: DropdownOption[] = [
+  { value: 'DEPUTY_HEAD', label: 'Deputy Head' },
+  { value: 'SENIOR_MASTER', label: 'Senior Master' },
+  { value: 'SENIOR_WOMAN', label: 'Senior Woman' },
+  { value: 'BURSAR', label: 'Accountant / Bursar' },
+  { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
+  { value: 'RECEPTIONIST', label: 'Receptionist' },
+];
+
+const TEACHING_ROLE_OPTIONS: DropdownOption[] = [
+  { value: 'TEACHER', label: 'Teacher' },
+  { value: 'HOD', label: 'Head of Department (HOD)' },
+];
+
+const NON_TEACHING_JOB_OPTIONS: DropdownOption[] = [
+  { value: 'Guard', label: 'Security Guard' },
+  { value: 'Groundsman', label: 'Groundsman' },
+  { value: 'Handyman', label: 'Handyman' },
+  { value: 'Cook', label: 'Cook' },
+  { value: 'Cleaner', label: 'Cleaner' },
+];
+
+const EMPLOYMENT_TYPES: { value: StaffEmploymentType; label: string }[] = [
+  { value: 'PERMANENT', label: 'Permanent' },
+  { value: 'CONTRACT', label: 'Contract' },
+  { value: 'STUDENT_TEACHER', label: 'Student Teacher' },
+];
+
+export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProps) {
+  const { colors } = useTheme();
+  const [employmentType, setEmploymentType] = useState<StaffEmploymentType>('PERMANENT');
+  const [title, setTitle] = useState('Mr');
+  const [firstNames, setFirstNames] = useState('');
+  const [surname, setSurname] = useState('');
+  const [ecNumber, setEcNumber] = useState('');
+  const [department, setDepartment] = useState('Commercials');
+  const [subject, setSubject] = useState('');
+  const [nonTeachingJob, setNonTeachingJob] = useState('Guard');
+  const [role, setRole] = useState('TEACHER');
+  const [institution, setInstitution] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [mentorStaffId, setMentorStaffId] = useState('');
+  const [directoryStaff, setDirectoryStaff] = useState<StaffDirectoryItem[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isStudentTeacher = employmentType === 'STUDENT_TEACHER';
+
+  useEffect(() => {
+    if (!visible) return;
+    setError(null);
+    void headApi
+      .getDirectory()
+      .then((dir) => setDirectoryStaff(dir.staff))
+      .catch(() => {});
+  }, [visible]);
+
+  const isTeachingDepartment =
+    department !== 'Administration' && department !== 'Non-Teaching';
+
+  useEffect(() => {
+    if (isStudentTeacher || employmentType === 'PERMANENT') {
+      if (department === 'Administration' || department === 'Non-Teaching') {
+        setDepartment('Commercials');
+      }
+      setRole('TEACHER');
+    } else if (department === 'Administration') {
+      setRole('DEPUTY_HEAD');
+    } else if (department === 'Non-Teaching') {
+      setRole('RECEPTIONIST');
+    } else {
+      setRole('TEACHER');
+    }
+  }, [department, employmentType, isStudentTeacher]);
+
+  // Mentor dropdown: active Teachers or HODs in the selected department
+  const mentorOptions = useMemo<DropdownOption[]>(() => {
+    const teachingCandidates = directoryStaff.filter((s) => {
+      if (!s.active || s.status !== 'ACTIVE') return false;
+      if (s.employmentType === 'STUDENT_TEACHER') return false;
+      const deptLower = (s.department || '').toLowerCase();
+      if (deptLower === 'administration' || deptLower === 'non-teaching') return false;
+      return s.roles.includes('TEACHER') || s.roles.includes('HOD');
+    });
+
+    const deptMatches = teachingCandidates.filter(
+      (s) => s.department.toLowerCase() === department.toLowerCase()
+    );
+    const pool = deptMatches.length > 0 ? deptMatches : teachingCandidates;
+    return pool.map((s) => ({
+      value: String(s.userId),
+      label: `${s.fullName} (${s.roles.includes('HOD') ? 'HOD' : 'Teacher'} · ${s.department})`,
+    }));
+  }, [directoryStaff, department]);
+
+  const handleSubmit = async () => {
+    if (!firstNames.trim() || !surname.trim()) {
+      setError('Enter both First Name(s) and Surname.');
+      return;
+    }
+    if (!isStudentTeacher && !ecNumber.trim()) {
+      setError('EC Number is required for Permanent and Contract staff.');
+      return;
+    }
+
+    const fullName = `${title} ${firstNames.trim()} ${surname.trim()}`.trim();
+    const resolvedSpec = isTeachingDepartment
+      ? subject.trim() || undefined
+      : department === 'Non-Teaching'
+        ? nonTeachingJob
+        : undefined;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await headApi.createStaff({
+        fullName,
+        ecNumber: ecNumber.trim() || undefined,
+        department,
+        specialization: resolvedSpec,
+        role: isStudentTeacher ? 'TEACHER' : role,
+        employmentType,
+        institution: isStudentTeacher ? institution.trim() || undefined : undefined,
+        endDate: endDate.trim() || undefined,
+        mentorStaffId:
+          isStudentTeacher && mentorStaffId ? Number(mentorStaffId) : undefined,
+      });
+      setFirstNames('');
+      setSurname('');
+      setEcNumber('');
+      setSubject('');
+      setInstitution('');
+      setEndDate('');
+      setMentorStaffId('');
+      setEmploymentType('PERMANENT');
+      setDepartment('Commercials');
+      onCreated(`Added ${created.fullName} (${created.ecNumber}).`);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to add staff member.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <ScrollView
+          contentContainerStyle={styles.modalScrollCenter}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Add New Staff
+            </Text>
+            {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
+
+            {/* Employment Type Toggle */}
+            <View style={styles.section}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Employment Type
+              </Text>
+              <View style={styles.rowWrap}>
+                {EMPLOYMENT_TYPES.map((opt) => {
+                  const active = employmentType === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => setEmploymentType(opt.value)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                          borderColor: active ? colors.primaryButtonBg : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: active ? colors.primaryButtonText : colors.textPrimary },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {/* 1. Title Dropdown */}
+            <SelectDropdown
+              label="Title"
+              value={title}
+              placeholder="Select title (Mr, Mrs, Sgt, Br...)"
+              options={TITLE_OPTIONS}
+              onSelect={setTitle}
+            />
+
+            {/* 2. First Name(s) */}
+            <TextInput
+              value={firstNames}
+              onChangeText={setFirstNames}
+              placeholder="First name(s)"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+
+            {/* 3. Surname */}
+            <TextInput
+              value={surname}
+              onChangeText={setSurname}
+              placeholder="Surname"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+
+            {/* 4. EC Number */}
+            <TextInput
+              value={ecNumber}
+              onChangeText={setEcNumber}
+              placeholder={
+                isStudentTeacher
+                  ? 'EC Number (optional for Student Teacher)'
+                  : 'EC Number (e.g. EC-10482A)'
+              }
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+
+            {/* 5. Department Dropdown */}
+            <SelectDropdown
+              label="Department"
+              value={department}
+              placeholder="Select department"
+              options={
+                employmentType === 'CONTRACT'
+                  ? CONTRACT_DEPARTMENT_OPTIONS
+                  : TEACHING_DEPARTMENT_OPTIONS
+              }
+              onSelect={setDepartment}
+            />
+
+            {/* 6. Subject / Role based on Department */}
+            {isTeachingDepartment ? (
+              <>
+                <TextInput
+                  value={subject}
+                  onChangeText={setSubject}
+                  placeholder="Subject (e.g. Mathematics, Physics, History)"
+                  placeholderTextColor={colors.textSecondary}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                  ]}
+                />
+                {!isStudentTeacher ? (
+                  <SelectDropdown
+                    label="Teaching Role"
+                    value={role}
+                    placeholder="Select role"
+                    options={TEACHING_ROLE_OPTIONS}
+                    onSelect={setRole}
+                  />
+                ) : null}
+              </>
+            ) : department === 'Administration' ? (
+              <SelectDropdown
+                label="Administration Role"
+                value={role}
+                placeholder="Select role"
+                options={ADMIN_ROLE_OPTIONS}
+                onSelect={setRole}
+              />
+            ) : (
+              <SelectDropdown
+                label="Non-Teaching Role"
+                value={nonTeachingJob}
+                placeholder="Select job title"
+                options={NON_TEACHING_JOB_OPTIONS}
+                onSelect={setNonTeachingJob}
+              />
+            )}
+
+            {/* Extra Student Teacher Fields */}
+            {isStudentTeacher ? (
+              <>
+                <TextInput
+                  value={institution}
+                  onChangeText={setInstitution}
+                  placeholder="University / College (e.g. UZ, MSU, Hillside)"
+                  placeholderTextColor={colors.textSecondary}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                  ]}
+                />
+                <TextInput
+                  value={endDate}
+                  onChangeText={setEndDate}
+                  placeholder="Attachment End Date (YYYY-MM-DD)"
+                  placeholderTextColor={colors.textSecondary}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                  ]}
+                />
+                <SelectDropdown
+                  label="Mentor Teacher (Teacher / HOD)"
+                  value={mentorStaffId}
+                  placeholder="Select mentor teacher"
+                  options={mentorOptions}
+                  onSelect={setMentorStaffId}
+                />
+              </>
+            ) : null}
+
+            <View style={styles.row}>
+              <Pressable
+                onPress={onClose}
+                style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={submitting}
+                onPress={() => void handleSubmit()}
+                style={[
+                  styles.primaryBtn,
+                  styles.flex,
+                  { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                  {submitting ? 'Adding...' : 'Add Staff'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    padding: SPACING.lg,
+  },
+  modalScrollCenter: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  sheet: {
+    borderWidth: 1,
+    borderRadius: RADII.lg,
+    padding: SPACING.lg,
+    gap: SPACING.sm + 2,
+  },
+  section: {
+    gap: SPACING.xs,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    alignItems: 'center',
+  },
+  rowWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+  },
+  flex: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  input: {
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
+    fontSize: 14,
+  },
+  dropdownTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
+    gap: SPACING.sm,
+  },
+  dropdownMenu: {
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    overflow: 'hidden',
+  },
+  dropdownScroll: {
+    maxHeight: 160,
+  },
+  dropdownOption: {
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  dropdownEmpty: {
+    padding: SPACING.md,
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: RADII.full,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs + 2,
+  },
+  primaryBtn: {
+    paddingVertical: SPACING.md,
+    borderRadius: RADII.md,
+  },
+  secondaryBtn: {
+    paddingVertical: SPACING.md,
+    borderRadius: RADII.md,
+    borderWidth: 1,
+  },
+});

@@ -204,7 +204,10 @@ public class EnrollmentService {
                         term.getId(), classId)
                 : enrollmentRepository.findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscStudentLastNameAsc(
                         term.getId());
-        return enrollments.stream().map(this::toResponse).toList();
+        return enrollments.stream()
+                .filter(e -> "ACTIVE".equalsIgnoreCase(e.getStudent().getStatus()))
+                .map(this::toResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)

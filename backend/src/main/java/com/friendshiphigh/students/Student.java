@@ -71,6 +71,12 @@ public class Student {
     @Column(name = "status", nullable = false, length = 30)
     private String status = "ACTIVE";
 
+    @Column(name = "transfer_school", length = 200)
+    private String transferSchool;
+
+    @Column(name = "effective_date")
+    private LocalDate effectiveDate;
+
     @Column(name = "admission_date", nullable = false)
     private LocalDate admissionDate;
 

@@ -35,6 +35,19 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     /** True when the enrollment belongs to the student linked to the given portal user. */
     boolean existsByIdAndStudentUserId(Long id, Long userId);
 
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findByStudentUserIdOrderByEnrolledDateDesc(Long userId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    @Query("""
+            select e
+            from Enrollment e, StudentGuardian sg
+            where sg.student = e.student
+              and sg.parent.user.id = :userId
+            order by e.enrolledDate desc
+            """)
+    List<Enrollment> findByGuardianUserId(@Param("userId") Long userId);
+
     /** True when the given portal user is a registered guardian of the enrolled student. */
     @Query("""
             select case when count(sg) > 0 then true else false end

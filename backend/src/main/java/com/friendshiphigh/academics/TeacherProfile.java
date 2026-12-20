@@ -8,6 +8,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
@@ -16,6 +17,8 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "teacher_profiles")
@@ -47,6 +50,24 @@ public class TeacherProfile {
 
     @Column(name = "specialization", length = 150)
     private String specialization;
+
+    @Builder.Default
+    @Column(name = "employment_type", nullable = false, length = 30)
+    private String employmentType = "PERMANENT";
+
+    @Builder.Default
+    @Column(name = "status", nullable = false, length = 30)
+    private String status = "ACTIVE";
+
+    @Column(name = "end_date")
+    private LocalDate endDate;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "mentor_staff_id")
+    private User mentorStaff;
+
+    @Column(name = "institution", length = 150)
+    private String institution;
 
     @Builder.Default
     @Column(name = "is_active", nullable = false)

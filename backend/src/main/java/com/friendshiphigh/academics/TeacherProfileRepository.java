@@ -8,10 +8,13 @@ import java.util.Optional;
 
 public interface TeacherProfileRepository extends JpaRepository<TeacherProfile, Long> {
 
-    @EntityGraph(attributePaths = {"user"})
+    @EntityGraph(attributePaths = {"user", "mentorStaff"})
+    List<TeacherProfile> findAllByOrderByIdAsc();
+
+    @EntityGraph(attributePaths = {"user", "mentorStaff"})
     List<TeacherProfile> findByActiveTrueOrderByIdAsc();
 
-    @EntityGraph(attributePaths = {"user"})
+    @EntityGraph(attributePaths = {"user", "mentorStaff"})
     Optional<TeacherProfile> findByUserId(Long userId);
 
     boolean existsByUserId(Long userId);
