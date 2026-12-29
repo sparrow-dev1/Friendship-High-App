@@ -19,6 +19,7 @@ import { SkeletonCard } from '../../components/SkeletonCard';
 import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
+import { formatGreetingName } from '../../utils/nameUtils';
 import { AddStaffModal, AddStudentModal } from './HeadQuickAddModals';
 import { PeopleScreen } from './PeopleScreen';
 import { SchoolProgressScreen } from './SchoolProgressScreen';
@@ -42,7 +43,7 @@ function resolveHeadDisplayName(fullName?: string | null): string {
   if (!trimmed || trimmed.toLowerCase() === 'system administrator') {
     return 'Mrs Magwere';
   }
-  return trimmed;
+  return formatGreetingName(trimmed, 'Mrs Magwere');
 }
 
 /**
@@ -65,7 +66,8 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
 
   const { data, loading, refreshing, error, isOffline, refresh } = useApi(
     () => headApi.getDashboard(),
-    []
+    [],
+    'head-dashboard'
   );
 
   if (subScreen === 'SCHOOL_PROGRESS' && data) {
@@ -300,6 +302,39 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
                   </Text>
                 </Pressable>
               </View>
+
+              {/* One-Tap Monday Assembly Report */}
+              <Pressable
+                onPress={() => {
+                  const lowClasses = data.formProgressGroups
+                    .flatMap((g) => g.classes)
+                    .filter((c) => c.progressPct < 70)
+                    .map((c) => `${c.className} (${c.progressPct}%)`);
+                  const exComp = data.progressComponents.find((c) => c.key === 'EXERCISES');
+                  const prompt =
+                    `Draft a concise, printable Monday Assembly Report for Friendship High School (${data.termName} ${data.academicYearName}). ` +
+                    `Include: Attendance Today (Staff: ${data.staffAttendanceToday.present}/${data.staffAttendanceToday.total} present; ` +
+                    `Students: ${data.studentAttendanceToday.present}/${data.studentAttendanceToday.total} present), ` +
+                    `School Progress (${data.schoolProgressPct}% overall, Exercises: ${exComp?.scorePct ?? 0}%), ` +
+                    `and classes needing attention below 70% target: ${lowClasses.length > 0 ? lowClasses.join(', ') : 'None — all classes on track'}. ` +
+                    `Add 3 brief encouraging highlights and action points for staff and learners.`;
+                  onOpenAiPrompt(prompt);
+                }}
+                style={({ pressed }) => [
+                  styles.assemblyBtn,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: '#DC2626',
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="megaphone-outline" size={16} color="#DC2626" />
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700', flex: 1 }]}>
+                  Monday Assembly Report
+                </Text>
+                <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+              </Pressable>
             </View>
 
             {/* 5. CURRENT TERM PROGRESS CHART (GROUPED BY FORM) */}
@@ -511,6 +546,16 @@ const styles = StyleSheet.create({
   quickActionText: {
     fontWeight: '600',
     textAlign: 'center',
+  },
+  assemblyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 4,
   },
   notice: {
     borderWidth: 1,

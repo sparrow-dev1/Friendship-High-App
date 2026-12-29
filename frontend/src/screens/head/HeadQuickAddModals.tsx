@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -131,6 +133,9 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
   const { colors } = useTheme();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [studentId, setStudentId] = useState('');
+  const [parentName, setParentName] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
   const [gender, setGender] = useState<'FEMALE' | 'MALE'>('FEMALE');
   const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number | undefined>(undefined);
@@ -162,11 +167,17 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
       const created = await headApi.createStudent({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
+        studentId: studentId.trim() || undefined,
         gender,
         classId: selectedClassId,
+        parentName: parentName.trim() || undefined,
+        parentPhone: parentPhone.trim() || undefined,
       });
       setFirstName('');
       setLastName('');
+      setStudentId('');
+      setParentName('');
+      setParentPhone('');
       onCreated(`Added student ${created.fullName} (${created.studentCode}).`);
       onClose();
     } catch (err) {
@@ -178,34 +189,70 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-            Add New Student
-          </Text>
-          {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
+        <ScrollView contentContainerStyle={styles.modalScrollCenter} keyboardShouldPersistTaps="handled">
+          <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Add New Student
+            </Text>
+            {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
 
-          <TextInput
-            value={firstName}
-            onChangeText={setFirstName}
-            placeholder="First name(s)"
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
-            ]}
-          />
-          <TextInput
-            value={lastName}
-            onChangeText={setLastName}
-            placeholder="Surname"
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
-            ]}
-          />
+            <TextInput
+              value={firstName}
+              onChangeText={setFirstName}
+              placeholder="First name(s)"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+            <TextInput
+              value={lastName}
+              onChangeText={setLastName}
+              placeholder="Surname"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+            <TextInput
+              value={studentId}
+              onChangeText={setStudentId}
+              placeholder="Student ID (optional — auto-generated if blank)"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+            <TextInput
+              value={parentName}
+              onChangeText={setParentName}
+              placeholder="Parent / Guardian Name (optional)"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+            <TextInput
+              value={parentPhone}
+              onChangeText={setParentPhone}
+              placeholder="Parent Phone Number (optional, e.g. 0771234567)"
+              placeholderTextColor={colors.textSecondary}
+              keyboardType="phone-pad"
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
 
           <View style={styles.row}>
             {(['FEMALE', 'MALE'] as const).map((g) => {
@@ -268,29 +315,30 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
             </View>
           ) : null}
 
-          <View style={styles.row}>
-            <Pressable
-              onPress={onClose}
-              style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              disabled={submitting}
-              onPress={() => void handleSubmit()}
-              style={[
-                styles.primaryBtn,
-                styles.flex,
-                { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
-              ]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
-                {submitting ? 'Adding...' : 'Add Student'}
-              </Text>
-            </Pressable>
+            <View style={styles.row}>
+              <Pressable
+                onPress={onClose}
+                style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={submitting}
+                onPress={() => void handleSubmit()}
+                style={[
+                  styles.primaryBtn,
+                  styles.flex,
+                  { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                  {submitting ? 'Adding...' : 'Add Student'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        </View>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -366,7 +414,7 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
   const [title, setTitle] = useState('Mr');
   const [firstNames, setFirstNames] = useState('');
   const [surname, setSurname] = useState('');
-  const [ecNumber, setEcNumber] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [department, setDepartment] = useState('Commercials');
   const [subject, setSubject] = useState('');
   const [nonTeachingJob, setNonTeachingJob] = useState('Guard');
@@ -432,8 +480,8 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
       setError('Enter both First Name(s) and Surname.');
       return;
     }
-    if (!isStudentTeacher && !ecNumber.trim()) {
-      setError('EC Number is required for Permanent and Contract staff.');
+    if (!phoneNumber.trim() || phoneNumber.replace(/\D/g, '').length < 7) {
+      setError('Enter a valid Phone Number (used by the staff member to sign in).');
       return;
     }
 
@@ -449,7 +497,7 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
     try {
       const created = await headApi.createStaff({
         fullName,
-        ecNumber: ecNumber.trim() || undefined,
+        phoneNumber: phoneNumber.trim(),
         department,
         specialization: resolvedSpec,
         role: isStudentTeacher ? 'TEACHER' : role,
@@ -461,14 +509,16 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
       });
       setFirstNames('');
       setSurname('');
-      setEcNumber('');
+      setPhoneNumber('');
       setSubject('');
       setInstitution('');
       setEndDate('');
       setMentorStaffId('');
       setEmploymentType('PERMANENT');
       setDepartment('Commercials');
-      onCreated(`Added ${created.fullName} (${created.ecNumber}).`);
+      onCreated(
+        `Added ${created.fullName}. Login Phone: ${created.phoneNumber || phoneNumber.trim()} · Initial Password: Password123!`
+      );
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to add staff member.');
@@ -558,17 +608,13 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               ]}
             />
 
-            {/* 4. EC Number */}
+            {/* 4. Phone Number (replaces EC Number for security) */}
             <TextInput
-              value={ecNumber}
-              onChangeText={setEcNumber}
-              placeholder={
-                isStudentTeacher
-                  ? 'EC Number (optional for Student Teacher)'
-                  : 'EC Number (e.g. EC-10482A)'
-              }
+              value={phoneNumber}
+              onChangeText={setPhoneNumber}
+              placeholder="Phone Number (e.g. 0771234567)"
               placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
+              keyboardType="phone-pad"
               style={[
                 styles.input,
                 { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },

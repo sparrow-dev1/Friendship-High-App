@@ -21,5 +21,8 @@ public interface ReceiptRepository extends JpaRepository<Receipt, Long> {
     @EntityGraph(attributePaths = {"payment", "issuedBy"})
     List<Receipt> findByPaymentEnrollmentIdOrderByIssuedAtAscIdAsc(Long enrollmentId);
 
+    @EntityGraph(attributePaths = {"payment", "payment.enrollment", "issuedBy"})
+    List<Receipt> findByPaymentEnrollmentTermIdOrderByIssuedAtAscIdAsc(Long termId);
+
     List<Receipt> findByPaymentIdIn(Collection<Long> paymentIds);
 }

@@ -25,12 +25,24 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
     List<Enrollment> findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscStudentLastNameAsc(Long termId);
 
     @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
+    List<Enrollment> findBySchoolIdAndTermId(Long schoolId, Long termId);
+
+    @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
     List<Enrollment> findByStudentIdOrderByEnrolledDateDesc(Long studentId);
 
     @EntityGraph(attributePaths = {"student", "academicYear", "term", "schoolClass"})
     List<Enrollment> findByTermIdAndStudentIdIn(Long termId, List<Long> studentIds);
 
     long countByTermIdAndSchoolClassId(Long termId, Long classId);
+
+    /** Bulk [classId, count] for an entire term (eliminates N+1). */
+    @Query("""
+            select e.schoolClass.id, count(e.id)
+            from Enrollment e
+            where e.term.id = :termId
+            group by e.schoolClass.id
+            """)
+    List<Object[]> countBySchoolClassForTerm(@Param("termId") Long termId);
 
     /** True when the enrollment belongs to the student linked to the given portal user. */
     boolean existsByIdAndStudentUserId(Long id, Long userId);

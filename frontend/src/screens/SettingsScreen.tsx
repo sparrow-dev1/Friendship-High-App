@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -9,10 +9,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { headApi } from '../api/endpoints';
-import { AssignableLeadershipRole, StaffMemberResponse } from '../api/types';
+import { Ionicons } from '@expo/vector-icons';
+import { adminApi, headApi, supportApi } from '../api/endpoints';
+import {
+  AssignableLeadershipRole,
+  PlatformStatusResponse,
+  StaffMemberResponse,
+  SupportRequestItem,
+} from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { formatRoleLabel } from '../auth/roleTabs';
+import { formatRoleLabel, isSuperAdminRole } from '../auth/roleTabs';
 import { SkeletonCard } from '../components/SkeletonCard';
 import { DEFAULT_API_BASE_URL, getApiBaseUrl, saveApiBaseUrl } from '../config';
 import { useTheme } from '../theme/ThemeContext';
@@ -29,6 +35,154 @@ export function SettingsScreen() {
   const { colors, isDark, toggleMode } = useTheme();
   const { user, logout } = useAuth();
   const isHead = user?.primaryRole === 'HEAD';
+  const isAdmin = isSuperAdminRole(user?.primaryRole);
+
+  // Super Admin Platform Controls state
+  const [platformStatus, setPlatformStatus] = useState<PlatformStatusResponse | null>(null);
+  const [loadingPlatform, setLoadingPlatform] = useState(false);
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
+  const [maintenanceBanner, setMaintenanceBanner] = useState('');
+  const [savingPlatform, setSavingPlatform] = useState(false);
+  const [platformNotice, setPlatformNotice] = useState<string | null>(null);
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [pwdFeedback, setPwdFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    setLoadingPlatform(true);
+    adminApi
+      .getPlatformStatus()
+      .then((res) => {
+        if (!active) return;
+        setPlatformStatus(res);
+        setMaintenanceMode(res.maintenanceMode);
+        setMaintenanceBanner(res.maintenanceBanner ?? '');
+      })
+      .catch(() => {
+        // Non-blocking on initial render
+      })
+      .finally(() => {
+        if (active) setLoadingPlatform(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAdmin]);
+
+  const handleToggleMaintenance = async (next: boolean) => {
+    setMaintenanceMode(next);
+    setSavingPlatform(true);
+    setPlatformNotice(null);
+    try {
+      const updated = await adminApi.updatePlatformSettings({
+        maintenanceMode: next,
+        maintenanceBanner: maintenanceBanner.trim() || undefined,
+      });
+      setPlatformStatus(updated);
+      setPlatformNotice(
+        next ? 'Maintenance banner enabled across platform.' : 'Maintenance banner turned off.'
+      );
+    } catch (err) {
+      setMaintenanceMode(!next);
+      setPlatformNotice(err instanceof Error ? err.message : 'Unable to update maintenance status.');
+    } finally {
+      setSavingPlatform(false);
+    }
+  };
+
+  const handleSaveMaintenanceBanner = async () => {
+    setSavingPlatform(true);
+    setPlatformNotice(null);
+    try {
+      const updated = await adminApi.updatePlatformSettings({
+        maintenanceMode,
+        maintenanceBanner: maintenanceBanner.trim(),
+      });
+      setPlatformStatus(updated);
+      setPlatformNotice('Maintenance banner message saved.');
+    } catch (err) {
+      setPlatformNotice(err instanceof Error ? err.message : 'Unable to save banner.');
+    } finally {
+      setSavingPlatform(false);
+    }
+  };
+
+  const handleChangeOwnPassword = async () => {
+    if (!currentPassword || newAdminPassword.trim().length < 6) {
+      setPwdFeedback({
+        text: 'Enter your current password and a new password (min 6 characters).',
+        isError: true,
+      });
+      return;
+    }
+    setChangingPwd(true);
+    setPwdFeedback(null);
+    try {
+      const msg = await adminApi.changeOwnPassword({
+        currentPassword,
+        newPassword: newAdminPassword.trim(),
+      });
+      setCurrentPassword('');
+      setNewAdminPassword('');
+      setPwdFeedback({ text: msg, isError: false });
+    } catch (err) {
+      setPwdFeedback({
+        text: err instanceof Error ? err.message : 'Unable to change password.',
+        isError: true,
+      });
+    } finally {
+      setChangingPwd(false);
+    }
+  };
+
+  const [issueModalVisible, setIssueModalVisible] = useState(false);
+  const [issueCategory, setIssueCategory] = useState('LOGIN_ISSUE');
+  const [issueSubject, setIssueSubject] = useState('');
+  const [issueDesc, setIssueDesc] = useState('');
+  const [submittingIssue, setSubmittingIssue] = useState(false);
+  const [issueNotice, setIssueNotice] = useState<string | null>(null);
+  const [issueError, setIssueError] = useState<string | null>(null);
+  const [myIssues, setMyIssues] = useState<SupportRequestItem[]>([]);
+
+  const openIssueModal = async () => {
+    setIssueModalVisible(true);
+    setIssueError(null);
+    try {
+      const list = await supportApi.listMyIssues();
+      setMyIssues(list);
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  const handleSubmitIssue = async () => {
+    if (!issueSubject.trim()) {
+      setIssueError('Enter a short summary of the issue.');
+      return;
+    }
+    setSubmittingIssue(true);
+    setIssueError(null);
+    try {
+      const created = await supportApi.submitIssue({
+        category: issueCategory,
+        subject: issueSubject.trim(),
+        description: issueDesc.trim() || undefined,
+      });
+      setMyIssues((prev) => [created, ...prev]);
+      setIssueSubject('');
+      setIssueDesc('');
+      setIssueNotice('Issue sent to System Administrator.');
+      setIssueModalVisible(false);
+    } catch (err) {
+      setIssueError(err instanceof Error ? err.message : 'Unable to submit issue.');
+    } finally {
+      setSubmittingIssue(false);
+    }
+  };
 
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -107,8 +261,242 @@ export function SettingsScreen() {
         </Text>
         <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
           @{user?.username} · {user ? formatRoleLabel(user.primaryRole) : ''}
+          {isAdmin
+            ? ' · All Schools (System Owner)'
+            : user?.schoolName
+              ? ` · ${user.schoolName}`
+              : ''}
         </Text>
       </View>
+
+      {/* SUPER ADMIN PLATFORM CONTROLS */}
+      {isAdmin ? (
+        <>
+          {/* System & Paynow Health Indicator */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text
+              style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
+            >
+              PLATFORM &amp; INTEGRATIONS HEALTH
+            </Text>
+            {loadingPlatform && !platformStatus ? (
+              <SkeletonCard height={80} />
+            ) : (
+              <View style={{ gap: 8 }}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="checkmark-circle" size={16} color="#16A34A" />
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
+                      Spring Boot API &amp; PostgreSQL
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: '#16A34A', fontWeight: '700' }]}>
+                    {platformStatus?.apiStatus ?? 'UP'}
+                  </Text>
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons
+                      name={platformStatus?.paynowConfigured ? 'card' : 'card-outline'}
+                      size={16}
+                      color={platformStatus?.paynowConfigured ? '#16A34A' : '#D97706'}
+                    />
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
+                      Paynow Payment Gateway
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: platformStatus?.paynowConfigured ? '#16A34A' : '#D97706',
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {platformStatus?.paynowConfigured ? 'LIVE CONFIGURED' : 'SANDBOX / UNSET'}
+                  </Text>
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons
+                      name="sparkles-outline"
+                      size={16}
+                      color={platformStatus?.geminiConfigured ? '#16A34A' : '#D97706'}
+                    />
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
+                      Gemini AI Assistant &amp; OCR
+                    </Text>
+                  </View>
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: platformStatus?.geminiConfigured ? '#16A34A' : '#D97706',
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {platformStatus?.geminiConfigured ? 'CONFIGURED' : 'FALLBACK MODE'}
+                  </Text>
+                </View>
+
+                {platformStatus ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Active Tenants: {platformStatus.activeSchools} / {platformStatus.totalSchools}{' '}
+                    schools
+                  </Text>
+                ) : null}
+              </View>
+            )}
+          </View>
+
+          {/* Platform Maintenance Banner Toggle */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <View style={styles.flex}>
+                <Text
+                  style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
+                >
+                  PLATFORM STATUS BANNER
+                </Text>
+                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                  Maintenance Notice
+                </Text>
+              </View>
+              <Switch
+                disabled={savingPlatform}
+                value={maintenanceMode}
+                onValueChange={(val) => void handleToggleMaintenance(val)}
+                trackColor={{ false: colors.border, true: '#DC2626' }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            <TextInput
+              value={maintenanceBanner}
+              onChangeText={setMaintenanceBanner}
+              placeholder="Maintenance banner text shown to admins..."
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <Pressable
+              disabled={savingPlatform}
+              onPress={() => void handleSaveMaintenanceBanner()}
+              style={[
+                styles.primaryButton,
+                {
+                  backgroundColor: '#DC2626',
+                  alignSelf: 'flex-start',
+                  opacity: savingPlatform ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                {savingPlatform ? 'Saving...' : 'Save Banner Message'}
+              </Text>
+            </Pressable>
+            {platformNotice ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>
+                {platformNotice}
+              </Text>
+            ) : null}
+          </View>
+
+          {/* Super Admin Password Management */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text
+              style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
+            >
+              SUPER ADMIN SECURITY
+            </Text>
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Change Password
+            </Text>
+            <TextInput
+              value={currentPassword}
+              onChangeText={setCurrentPassword}
+              placeholder="Current password"
+              placeholderTextColor={colors.textSecondary}
+              secureTextEntry
+              autoCapitalize="none"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <TextInput
+              value={newAdminPassword}
+              onChangeText={setNewAdminPassword}
+              placeholder="New password (min 6 characters)"
+              placeholderTextColor={colors.textSecondary}
+              secureTextEntry
+              autoCapitalize="none"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <Pressable
+              disabled={changingPwd}
+              onPress={() => void handleChangeOwnPassword()}
+              style={[
+                styles.primaryButton,
+                {
+                  backgroundColor: '#DC2626',
+                  alignSelf: 'flex-start',
+                  opacity: changingPwd ? 0.65 : 1,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                {changingPwd ? 'Updating...' : 'Update Password'}
+              </Text>
+            </Pressable>
+            {pwdFeedback ? (
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: pwdFeedback.isError ? colors.error : colors.successText },
+                ]}
+              >
+                {pwdFeedback.text}
+              </Text>
+            ) : null}
+          </View>
+        </>
+      ) : null}
 
       {/* Appearance Card */}
       <View
@@ -214,6 +602,41 @@ export function SettingsScreen() {
         </View>
       ) : null}
 
+      {/* Report an Issue to System Admin (for all non-Admin staff) */}
+      {!isAdmin ? (
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}>
+            SYSTEM SUPPORT
+          </Text>
+          <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
+            Need help with your account, role, timetable, or app issue? Send a ticket directly to the System Administrator.
+          </Text>
+          <Pressable
+            onPress={() => void openIssueModal()}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              {
+                backgroundColor: colors.primaryButtonBg,
+                opacity: pressed ? 0.8 : 1,
+                alignSelf: 'flex-start',
+              },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+              Report Issue to Admin
+            </Text>
+          </Pressable>
+          {issueNotice ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>{issueNotice}</Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {/* Sign Out */}
       <Pressable
         onPress={() => void logout()}
@@ -227,6 +650,153 @@ export function SettingsScreen() {
       >
         <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.error }]}>Sign Out</Text>
       </Pressable>
+
+      {/* Report Issue to Admin Modal */}
+      <Modal
+        visible={issueModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIssueModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIssueModalVisible(false)}
+          />
+          <View
+            style={[
+              styles.modalSheet,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
+                Report Issue to Admin
+              </Text>
+              <Pressable
+                onPress={() => setIssueModalVisible(false)}
+                style={[styles.secondaryButton, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Close</Text>
+              </Pressable>
+            </View>
+
+            {issueError ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{issueError}</Text>
+            ) : null}
+
+            <View style={styles.roleChipsRow}>
+              {[
+                { key: 'LOGIN_ISSUE', label: 'Login / Phone' },
+                { key: 'ROLE_ACCESS', label: 'Role / Access' },
+                { key: 'TIMETABLE', label: 'Timetable' },
+                { key: 'BUG', label: 'App Bug' },
+                { key: 'GENERAL', label: 'Other' },
+              ].map((cat) => {
+                const active = issueCategory === cat.key;
+                return (
+                  <Pressable
+                    key={cat.key}
+                    onPress={() => setIssueCategory(cat.key)}
+                    style={[
+                      styles.secondaryButton,
+                      {
+                        backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                        borderColor: active ? colors.primaryButtonBg : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: active ? colors.primaryButtonText : colors.textPrimary },
+                      ]}
+                    >
+                      {cat.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <TextInput
+              value={issueSubject}
+              onChangeText={setIssueSubject}
+              placeholder="Short summary of the issue"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+
+            <TextInput
+              value={issueDesc}
+              onChangeText={setIssueDesc}
+              placeholder="Extra details (optional)"
+              placeholderTextColor={colors.textSecondary}
+              multiline
+              numberOfLines={3}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                  minHeight: 72,
+                  textAlignVertical: 'top',
+                },
+              ]}
+            />
+
+            <Pressable
+              disabled={submittingIssue}
+              onPress={() => void handleSubmitIssue()}
+              style={[
+                styles.primaryButton,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  opacity: submittingIssue ? 0.6 : 1,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                {submittingIssue ? 'Submitting...' : 'Submit to Admin'}
+              </Text>
+            </Pressable>
+
+            {myIssues.length > 0 ? (
+              <ScrollView style={{ maxHeight: 160 }} contentContainerStyle={{ gap: 6 }}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, marginTop: 4 }]}>
+                  YOUR RECENT TICKETS
+                </Text>
+                {myIssues.slice(0, 5).map((item) => (
+                  <View
+                    key={item.id}
+                    style={[
+                      styles.staffRow,
+                      { backgroundColor: colors.background, borderColor: colors.border },
+                    ]}
+                  >
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      [{item.status}] {item.subject}
+                    </Text>
+                    {item.resolutionNote ? (
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>
+                        Admin: {item.resolutionNote}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </ScrollView>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
 
       {/* Assign Leadership Roles Modal */}
       <Modal

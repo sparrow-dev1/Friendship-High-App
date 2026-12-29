@@ -1,8 +1,11 @@
 package com.friendshiphigh.parents;
 
+import com.friendshiphigh.tenancy.TenantEntityListener;
+import com.friendshiphigh.tenancy.TenantScoped;
 import com.friendshiphigh.users.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -17,23 +20,29 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Filter;
 
 import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "parents")
+@EntityListeners(TenantEntityListener.class)
+@Filter(name = "tenantFilter", condition = "(:tenantSchoolId = -1 OR school_id = :tenantSchoolId)")
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class Parent {
+public class Parent implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @EqualsAndHashCode.Include
     private Long id;
+
+    @Column(name = "school_id")
+    private Long schoolId;
 
     @Column(name = "first_name", nullable = false, length = 100)
     private String firstName;

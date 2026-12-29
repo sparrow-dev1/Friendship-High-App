@@ -19,4 +19,6 @@ public class UserProfileResponse {
     private String fullName;
     private List<String> roles;
     private List<String> permissions;
+    private Long schoolId;
+    private String schoolName;
 }

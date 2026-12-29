@@ -1,7 +1,10 @@
 # Environment variables (never commit credentials)
 .env
 .env.*
+!.env.example
+!**/.env.example
 
 backend/oracleJdk-27/
 frontend/dist/
 **/.claude/
+**/.github/modernize/

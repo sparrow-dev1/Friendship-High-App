@@ -38,17 +38,17 @@ import java.util.List;
 public class FinanceController {
 
     /** Configure fees and generate invoices. */
-    private static final String FINANCE_ADMIN = "hasAnyRole('BURSAR', 'HEAD', 'DEPUTY_HEAD')";
+    private static final String FINANCE_ADMIN = "hasAnyRole('ACCOUNTANT', 'BURSAR', 'HEAD')";
     /** Staff who may look at fee setup, payments and any student's statement. */
-    private static final String FINANCE_STAFF_READ = "hasAnyRole('BURSAR', 'HEAD', 'DEPUTY_HEAD', 'ACCOUNTS_CLERK')";
+    private static final String FINANCE_STAFF_READ = "hasAnyRole('ACCOUNTANT', 'BURSAR', 'HEAD', 'ACCOUNTS_CLERK')";
     /** Record deposits awaiting verification. */
-    private static final String PAYMENT_CAPTURE = "hasAnyRole('ACCOUNTS_CLERK', 'BURSAR')";
+    private static final String PAYMENT_CAPTURE = "hasAnyRole('ACCOUNTS_CLERK', 'ACCOUNTANT', 'BURSAR')";
     /** Verify / reject deposits and issue receipts. */
-    private static final String PAYMENT_VERIFY = "hasAnyRole('BURSAR', 'HEAD', 'DEPUTY_HEAD')";
+    private static final String PAYMENT_VERIFY = "hasAnyRole('ACCOUNTANT', 'BURSAR', 'HEAD')";
     /** Immutable reversals of verified payments. */
-    private static final String PAYMENT_REVERSE = "hasAnyRole('BURSAR', 'HEAD')";
+    private static final String PAYMENT_REVERSE = "hasAnyRole('ACCOUNTANT', 'BURSAR', 'HEAD')";
     /** Daily collection reports (SDC is read-only). */
-    private static final String REPORTS_READ = "hasAnyRole('BURSAR', 'HEAD', 'SDC')";
+    private static final String REPORTS_READ = "hasAnyRole('ACCOUNTANT', 'BURSAR', 'HEAD', 'SDC')";
     /** Finance staff, or a parent/student viewing their own linked enrollment. */
     private static final String STATEMENT_READ = FINANCE_STAFF_READ
             + " or (hasAnyRole('PARENT', 'STUDENT') and @financeAccessGuard.canViewStatement(#enrollmentId))";

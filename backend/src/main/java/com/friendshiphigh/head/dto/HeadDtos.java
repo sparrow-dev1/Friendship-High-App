@@ -47,6 +47,7 @@ public final class HeadDtos {
             String username,
             String fullName,
             String email,
+            String phoneNumber,
             boolean active,
             List<String> roles
     ) {
@@ -167,7 +168,8 @@ public final class HeadDtos {
             String endDate,
             String institution,
             Long mentorStaffId,
-            String mentorStaffName
+            String mentorStaffName,
+            String phoneNumber
     ) {
     }
 
@@ -232,14 +234,19 @@ public final class HeadDtos {
             @Size(max = 100) String firstName,
             @NotBlank(message = "Last name is required")
             @Size(max = 100) String lastName,
+            @Size(max = 30) String studentId,
             @Size(max = 20) String gender,
-            Long classId
+            Long classId,
+            @Size(max = 150) String parentName,
+            @Size(max = 30) String parentPhone
     ) {
     }
 
     public record CreateHeadStaffRequest(
             @NotBlank(message = "Full name is required")
             @Size(max = 150) String fullName,
+            @NotBlank(message = "Phone number is required")
+            @Size(max = 30) String phoneNumber,
             @Size(max = 50) String ecNumber,
             @Size(max = 100) String department,
             @Size(max = 150) String specialization,

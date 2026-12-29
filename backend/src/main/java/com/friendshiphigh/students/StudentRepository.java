@@ -23,4 +23,7 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     @EntityGraph(attributePaths = {"guardians", "guardians.parent"})
     List<Student> findByStatusOrderByLastNameAscFirstNameAsc(String status);
+
+    @EntityGraph(attributePaths = {"guardians", "guardians.parent"})
+    List<Student> findBySchoolIdOrderByLastNameAscFirstNameAsc(Long schoolId);
 }

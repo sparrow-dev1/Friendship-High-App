@@ -17,6 +17,13 @@ interface HomeSummaryData {
   wide: { title: string; value: string; subtitle: string };
 }
 
+function getTimeGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good Morning';
+  if (hour < 17) return 'Good Afternoon';
+  return 'Good Evening';
+}
+
 function formatMoney(currency: 'USD' | 'ZiG', amount: number): string {
   const formatted = Number(amount || 0).toFixed(2);
   return currency === 'USD' ? `$${formatted}` : `ZiG ${formatted}`;
@@ -24,6 +31,27 @@ function formatMoney(currency: 'USD' | 'ZiG', amount: number): string {
 
 async function fetchRoleHomeSummary(role: AppRole, fullName: string): Promise<HomeSummaryData> {
   switch (role) {
+    case 'SUPER_ADMIN':
+    case 'ADMIN': {
+      return {
+        topLeft: {
+          title: 'System Role',
+          value: 'Admin',
+          subtitle: fullName || 'System Administrator',
+        },
+        topRight: {
+          title: 'Support Queue',
+          value: 'Active',
+          subtitle: 'Manage resets & staff issues',
+        },
+        wide: {
+          title: 'Administration Portal',
+          value: 'Ready',
+          subtitle: 'Use the Requests and Users tabs to resolve staff issues.',
+        },
+      };
+    }
+
     case 'HEAD': {
       const progress = await headApi.getMarksProgress();
       return {
@@ -72,6 +100,7 @@ async function fetchRoleHomeSummary(role: AppRole, fullName: string): Promise<Ho
       };
     }
 
+    case 'ACCOUNTANT':
     case 'BURSAR': {
       const daily = await financeApi.getDailySummary();
       const usd = daily.currencies.find((c) => c.currency === 'USD');
@@ -126,6 +155,7 @@ async function fetchRoleHomeSummary(role: AppRole, fullName: string): Promise<Ho
     }
 
     case 'SENIOR_MASTER':
+    case 'SENIOR_WOMAN':
     case 'HOD': {
       const [submitted, terms] = await Promise.all([
         marksApi.listAssessments({ status: 'SUBMITTED' }),
@@ -261,7 +291,7 @@ export function HomeScreen() {
           {formatRoleLabel(role).toUpperCase()}
         </Text>
         <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-          {fullName || 'Home'}
+          {getTimeGreeting()}, {fullName || 'Home'}
         </Text>
       </View>
 

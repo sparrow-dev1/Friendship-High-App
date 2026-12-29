@@ -30,10 +30,14 @@ public class JwtService {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expirationMs);
 
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("userId", userDetails.getId())
                 .claim("roles", userDetails.getRoles())
+                .claim("schoolId", userDetails.getSchoolId())
+                .claim("school_id", userDetails.getSchoolId());
+
+        return builder
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(signingKey)
@@ -46,6 +50,16 @@ public class JwtService {
 
     public Long extractUserId(String token) {
         return extractClaim(token, claims -> claims.get("userId", Long.class));
+    }
+
+    public Long extractSchoolId(String token) {
+        return extractClaim(token, claims -> {
+            Number n = claims.get("schoolId", Number.class);
+            if (n == null) {
+                n = claims.get("school_id", Number.class);
+            }
+            return n != null ? n.longValue() : null;
+        });
     }
 
     @SuppressWarnings("unchecked")

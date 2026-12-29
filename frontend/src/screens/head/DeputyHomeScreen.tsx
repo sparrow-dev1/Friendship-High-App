@@ -124,7 +124,8 @@ export function DeputyHomeScreen({ onOpenFiles, onOpenAiPrompt }: DeputyHomeScre
 
   const { data, loading, refreshing, error, isOffline, refresh } = useApi(
     () => headApi.getDeputyDashboard(),
-    []
+    [],
+    'deputy-dashboard'
   );
 
   // Load staff list when Assign Relief modal opens
@@ -236,11 +237,7 @@ export function DeputyHomeScreen({ onOpenFiles, onOpenAiPrompt }: DeputyHomeScre
     setTimetableError(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'image/*',
-        ],
+        type: '*/*',
         copyToCacheDirectory: true,
       });
       if (result.canceled || !result.assets?.[0]) return;
@@ -251,7 +248,8 @@ export function DeputyHomeScreen({ onOpenFiles, onOpenAiPrompt }: DeputyHomeScre
         {
           uri: asset.uri,
           name: asset.name || 'master-timetable.pdf',
-          type: asset.mimeType || 'application/pdf',
+          type: asset.mimeType || 'application/octet-stream',
+          file: (asset as unknown as { file?: Blob }).file,
         },
         `Master Timetable (${todayIso()})`
       );

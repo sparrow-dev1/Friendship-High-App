@@ -13,6 +13,10 @@ public interface TeacherAllocationRepository extends JpaRepository<TeacherAlloca
     @EntityGraph(attributePaths = {"teacher", "teacher.user", "schoolClass", "subject", "academicYear"})
     List<TeacherAllocation> findByTeacherIdAndAcademicYearId(Long teacherId, Long academicYearId);
 
+    @EntityGraph(attributePaths = {"teacher", "teacher.user", "schoolClass", "subject", "academicYear"})
+    List<TeacherAllocation> findBySchoolClassIdAndSubjectIdAndAcademicYearId(
+            Long classId, Long subjectId, Long academicYearId);
+
     boolean existsByTeacherIdAndSchoolClassIdAndSubjectIdAndAcademicYearId(
             Long teacherId, Long classId, Long subjectId, Long academicYearId);
 }

@@ -27,7 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class AiController {
 
     private static final String DEPOSIT_SLIP_OCR_ROLES =
-            "hasAnyRole('BURSAR', 'ACCOUNTS_CLERK', 'HEAD', 'DEPUTY_HEAD')";
+            "hasAnyRole('ACCOUNTANT', 'BURSAR', 'ACCOUNTS_CLERK', 'HEAD')";
     private static final String ENROLMENT_FORM_OCR_ROLES =
             "hasAnyRole('RECEPTIONIST', 'HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER')";
     private static final String ACADEMIC_AI_ROLES =
@@ -47,7 +47,7 @@ public class AiController {
     }
 
     @PostMapping(value = "/chat/with-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAnyRole('HEAD', 'DEPUTY_HEAD')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<ChatResponse>> chatWithDocument(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "message", required = false) String message,

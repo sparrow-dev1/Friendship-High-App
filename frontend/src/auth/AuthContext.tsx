@@ -3,6 +3,7 @@ import { setApiAuthToken, setUnauthorizedHandler } from '../api/client';
 import { authApi } from '../api/endpoints';
 import { LoginResponse } from '../api/types';
 import { loadApiBaseUrl } from '../config';
+import { clearApiCache } from '../hooks/useApi';
 import { deleteStoredItem, getStoredItem, setStoredItem } from '../utils/storage';
 import { AppRole, resolvePrimaryRole } from './roleTabs';
 
@@ -14,6 +15,8 @@ export interface AuthUser {
   fullName: string;
   roles: string[];
   primaryRole: AppRole;
+  schoolId?: number | null;
+  schoolName?: string | null;
 }
 
 interface AuthContextValue {
@@ -33,6 +36,8 @@ function toAuthUser(response: LoginResponse): AuthUser {
     fullName: response.fullName || response.username,
     roles,
     primaryRole: resolvePrimaryRole(roles),
+    schoolId: response.schoolId ?? null,
+    schoolName: response.schoolName ?? null,
   };
 }
 
@@ -42,6 +47,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isRestoring, setIsRestoring] = useState<boolean>(true);
 
   const clearSession = useCallback(async () => {
+    clearApiCache();
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
@@ -62,8 +68,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     async function restore() {
       try {
-        await loadApiBaseUrl();
-        const [savedToken, savedUserRaw] = await Promise.all([
+        const [, savedToken, savedUserRaw] = await Promise.all([
+          loadApiBaseUrl(),
           getStoredItem(TOKEN_KEY),
           getStoredItem(USER_KEY),
         ]);
@@ -97,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearSession]);
 
   const login = useCallback(async (username: string, password: string) => {
+    clearApiCache();
     const response = await authApi.login({ username: username.trim(), password });
     const nextUser = toAuthUser(response);
 

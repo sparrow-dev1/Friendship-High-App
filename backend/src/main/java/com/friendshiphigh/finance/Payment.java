@@ -1,9 +1,12 @@
 package com.friendshiphigh.finance;
 
 import com.friendshiphigh.academics.Enrollment;
+import com.friendshiphigh.tenancy.TenantEntityListener;
+import com.friendshiphigh.tenancy.TenantScoped;
 import com.friendshiphigh.users.User;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -20,6 +23,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Filter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -32,18 +36,23 @@ import java.time.OffsetDateTime;
  */
 @Entity
 @Table(name = "payments")
+@EntityListeners(TenantEntityListener.class)
+@Filter(name = "tenantFilter", condition = "(:tenantSchoolId = -1 OR school_id = :tenantSchoolId)")
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class Payment {
+public class Payment implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @EqualsAndHashCode.Include
     private Long id;
+
+    @Column(name = "school_id", updatable = false)
+    private Long schoolId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "enrollment_id", nullable = false, updatable = false)

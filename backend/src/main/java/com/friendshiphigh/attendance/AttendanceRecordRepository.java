@@ -27,6 +27,17 @@ public interface AttendanceRecordRepository extends JpaRepository<AttendanceReco
 
     long countByEnrollmentIdAndStatusIn(Long enrollmentId, Collection<AttendanceStatus> statuses);
 
+    /** Bulk distinct classIds that have attendance recorded on a given date (eliminates N+1). */
+    @Query("""
+            select distinct ar.enrollment.schoolClass.id
+            from AttendanceRecord ar
+            where ar.enrollment.term.id = :termId
+              and ar.attendanceDate = :attendanceDate
+            """)
+    List<Long> findDistinctClassIdsMarkedOnDate(
+            @Param("termId") Long termId,
+            @Param("attendanceDate") LocalDate attendanceDate);
+
     @Query("""
             select ar.enrollment.id as enrollmentId,
                    ar.enrollment.student.id as studentId,

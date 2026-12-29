@@ -1,10 +1,13 @@
 package com.friendshiphigh.finance;
 
 import com.friendshiphigh.academics.Enrollment;
+import com.friendshiphigh.tenancy.TenantEntityListener;
+import com.friendshiphigh.tenancy.TenantScoped;
 import com.friendshiphigh.users.User;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.FetchType;
@@ -24,6 +27,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Filter;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -39,18 +43,23 @@ import java.util.List;
                 columnNames = {"enrollment_id", "currency"}
         )
 )
+@EntityListeners(TenantEntityListener.class)
+@Filter(name = "tenantFilter", condition = "(:tenantSchoolId = -1 OR school_id = :tenantSchoolId)")
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class Invoice {
+public class Invoice implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @EqualsAndHashCode.Include
     private Long id;
+
+    @Column(name = "school_id", updatable = false)
+    private Long schoolId;
 
     @Column(name = "invoice_number", nullable = false, unique = true, length = 50, updatable = false)
     private String invoiceNumber;

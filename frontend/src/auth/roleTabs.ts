@@ -1,11 +1,15 @@
 import type { Ionicons } from '@expo/vector-icons';
 
 export type AppRole =
+  | 'SUPER_ADMIN'
+  | 'ADMIN'
   | 'HEAD'
   | 'DEPUTY_HEAD'
+  | 'ACCOUNTANT'
   | 'BURSAR'
   | 'ACCOUNTS_CLERK'
   | 'SENIOR_MASTER'
+  | 'SENIOR_WOMAN'
   | 'HOD'
   | 'TEACHER'
   | 'RECEPTIONIST'
@@ -15,13 +19,19 @@ export type AppRole =
 export type TabKey =
   | 'HOME'
   | 'SETTINGS'
+  | 'ADMIN_REQUESTS'
+  | 'ADMIN_USERS'
   | 'FILES'
   | 'APPROVALS'
   | 'AI'
+  | 'PAYMENTS'
   | 'FEES'
   | 'RECEIPTS'
   | 'REVIEW'
   | 'ATTENDANCE'
+  | 'TIMETABLE'
+  | 'MANAGE_CLASSES'
+  | 'PROGRESS'
   | 'MARKS'
   | 'REGISTER'
   | 'ENROL'
@@ -39,11 +49,15 @@ export interface TabDefinition {
 }
 
 const ROLE_PRIORITY: AppRole[] = [
+  'SUPER_ADMIN',
+  'ADMIN',
   'HEAD',
   'DEPUTY_HEAD',
+  'ACCOUNTANT',
   'BURSAR',
   'ACCOUNTS_CLERK',
   'SENIOR_MASTER',
+  'SENIOR_WOMAN',
   'HOD',
   'TEACHER',
   'RECEPTIONIST',
@@ -85,6 +99,25 @@ export function resolvePrimaryRole(roles: string[]): AppRole {
  */
 export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, TabDefinition, TabDefinition] {
   switch (role) {
+    case 'SUPER_ADMIN':
+    case 'ADMIN':
+      return [
+        HOME_TAB,
+        {
+          key: 'ADMIN_REQUESTS',
+          label: 'REQUESTS',
+          icon: 'mail-unread-outline',
+          activeIcon: 'mail-unread',
+        },
+        {
+          key: 'ADMIN_USERS',
+          label: 'USERS',
+          icon: 'people-outline',
+          activeIcon: 'people',
+        },
+        SETTINGS_TAB,
+      ];
+
     case 'HEAD':
     case 'DEPUTY_HEAD':
       return [
@@ -104,58 +137,60 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
         SETTINGS_TAB,
       ];
 
+    case 'ACCOUNTANT':
     case 'BURSAR':
     case 'ACCOUNTS_CLERK':
       return [
         HOME_TAB,
         {
-          key: 'FEES',
-          label: 'FEES',
+          key: 'PAYMENTS',
+          label: 'PAYMENTS',
           icon: 'card-outline',
           activeIcon: 'card',
         },
         {
-          key: 'RECEIPTS',
-          label: 'RECEIPTS',
-          icon: 'receipt-outline',
-          activeIcon: 'receipt',
+          key: 'AI',
+          label: 'AI',
+          icon: 'sparkles-outline',
+          activeIcon: 'sparkles',
         },
         SETTINGS_TAB,
       ];
 
     case 'SENIOR_MASTER':
-    case 'HOD':
+    case 'SENIOR_WOMAN':
       return [
         HOME_TAB,
         {
-          key: 'REVIEW',
-          label: 'REVIEW',
-          icon: 'clipboard-outline',
-          activeIcon: 'clipboard',
+          key: 'MANAGE_CLASSES',
+          label: 'Manage Classes',
+          icon: 'school-outline',
+          activeIcon: 'school',
         },
         {
-          key: 'ATTENDANCE',
-          label: 'ATTENDANCE',
-          icon: 'calendar-outline',
-          activeIcon: 'calendar',
+          key: 'PROGRESS',
+          label: 'PROGRESS',
+          icon: 'bar-chart-outline',
+          activeIcon: 'bar-chart',
         },
         SETTINGS_TAB,
       ];
 
+    case 'HOD':
     case 'TEACHER':
       return [
         HOME_TAB,
+        {
+          key: 'TIMETABLE',
+          label: 'TIMETABLE',
+          icon: 'calendar-outline',
+          activeIcon: 'calendar',
+        },
         {
           key: 'MARKS',
           label: 'MARKS',
           icon: 'create-outline',
           activeIcon: 'create',
-        },
-        {
-          key: 'REGISTER',
-          label: 'REGISTER',
-          icon: 'people-outline',
-          activeIcon: 'people',
         },
         SETTINGS_TAB,
       ];
@@ -183,23 +218,36 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
       return [
         HOME_TAB,
         {
-          key: 'REPORTS',
-          label: 'REPORTS',
-          icon: 'document-text-outline',
-          activeIcon: 'document-text',
-        },
-        {
           key: 'PORTAL_FEES',
           label: 'FEES',
           icon: 'wallet-outline',
           activeIcon: 'wallet',
+        },
+        {
+          key: 'AI',
+          label: 'AI',
+          icon: 'sparkles-outline',
+          activeIcon: 'sparkles',
         },
         SETTINGS_TAB,
       ];
   }
 }
 
+export function isSuperAdminRole(role?: AppRole | string | null): boolean {
+  return role === 'SUPER_ADMIN' || role === 'ADMIN';
+}
+
 export function formatRoleLabel(role: AppRole): string {
+  if (role === 'SUPER_ADMIN') {
+    return 'Super Admin';
+  }
+  if (role === 'ADMIN') {
+    return 'System Admin';
+  }
+  if (role === 'BURSAR' || role === 'ACCOUNTANT') {
+    return 'Accountant';
+  }
   return role
     .split('_')
     .map((part) => part.charAt(0) + part.slice(1).toLowerCase())

@@ -1,10 +1,15 @@
 package com.friendshiphigh.auth;
 
+import com.friendshiphigh.auth.PasswordResetService.ForgotPasswordRequest;
+import com.friendshiphigh.auth.PasswordResetService.ForgotPasswordResponse;
+import com.friendshiphigh.auth.PasswordResetService.ResetPasswordRequest;
 import com.friendshiphigh.common.ApiResponse;
 import com.friendshiphigh.security.CustomUserDetails;
+import com.friendshiphigh.security.JwtAuthenticationFilter;
 import com.friendshiphigh.security.JwtService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -23,6 +28,7 @@ public class AuthController {
 
     private final AuthenticationManager authenticationManager;
     private final JwtService jwtService;
+    private final PasswordResetService passwordResetService;
 
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
@@ -31,6 +37,12 @@ public class AuthController {
         );
 
         CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
+        if (userDetails.isSchoolInactive()) {
+            return ResponseEntity
+                    .status(HttpStatus.FORBIDDEN)
+                    .body(ApiResponse.error(JwtAuthenticationFilter.INACTIVE_SCHOOL_MESSAGE));
+        }
+
         String token = jwtService.generateToken(userDetails);
 
         LoginResponse response = LoginResponse.builder()
@@ -38,6 +50,8 @@ public class AuthController {
                 .username(userDetails.getUsername())
                 .fullName(userDetails.getFullName())
                 .roles(userDetails.getRoles())
+                .schoolId(userDetails.getSchoolId())
+                .schoolName(userDetails.getSchoolName())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
@@ -53,8 +67,26 @@ public class AuthController {
                 .fullName(currentUser.getFullName())
                 .roles(currentUser.getRoles())
                 .permissions(currentUser.getPermissions())
+                .schoolId(currentUser.getSchoolId())
+                .schoolName(currentUser.getSchoolName())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("User profile retrieved", profile));
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<ApiResponse<ForgotPasswordResponse>> forgotPassword(
+            @Valid @RequestBody ForgotPasswordRequest request) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Password reset request processed",
+                passwordResetService.requestReset(request)
+        ));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(
+            @Valid @RequestBody ResetPasswordRequest request) {
+        passwordResetService.confirmReset(request);
+        return ResponseEntity.ok(ApiResponse.ok("Password has been reset. You can now sign in.", null));
     }
 }

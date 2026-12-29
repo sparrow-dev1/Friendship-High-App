@@ -8,9 +8,9 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { getTabsForRole, TabKey } from './src/auth/roleTabs';
+import { getTabsForRole, isSuperAdminRole, TabKey } from './src/auth/roleTabs';
 import { BottomTabBar } from './src/components/BottomTabBar';
-import { HomeWireframeSkeleton } from './src/components/SkeletonCard';
+import { BrandedSplashLoader } from './src/components/BrandedSplashLoader';
 import { AttendanceScreen } from './src/screens/academics/AttendanceScreen';
 import { MarksScreen } from './src/screens/academics/MarksScreen';
 import { FeesScreen } from './src/screens/finance/FeesScreen';
@@ -25,6 +25,23 @@ import { LoginScreen } from './src/screens/LoginScreen';
 import { FeeStatementScreen } from './src/screens/portal/FeeStatementScreen';
 import { ReportsScreen } from './src/screens/portal/ReportsScreen';
 import { EnrolOcrScreen } from './src/screens/reception/EnrolOcrScreen';
+import { SeniorMasterHomeScreen } from './src/screens/senior-master/HomeScreen';
+import { ManageClassesScreen } from './src/screens/senior-master/ManageClassesScreen';
+import { ProgressScreen } from './src/screens/senior-master/ProgressScreen';
+import { TimetableScreen } from './src/screens/senior-master/TimetableScreen';
+import { TeacherHomeScreen } from './src/screens/teacher/HomeScreen';
+import { TeacherMarksMode, TeacherMarksScreen } from './src/screens/teacher/MarksScreen';
+import { TeacherTimetableScreen } from './src/screens/teacher/TimetableScreen';
+import { StudentFeesScreen } from './src/screens/student/FeesScreen';
+import { StudentHomeScreen } from './src/screens/student/HomeScreen';
+import { AccountantHomeScreen } from './src/screens/accountant/HomeScreen';
+import { AccountantPaymentsScreen } from './src/screens/accountant/PaymentsScreen';
+import {
+  AdminHomeScreen,
+  AdminRequestQuickFilter,
+} from './src/screens/admin/AdminHomeScreen';
+import { AdminRequestsScreen } from './src/screens/admin/AdminRequestsScreen';
+import { AdminUsersScreen } from './src/screens/admin/AdminUsersScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { SPACING } from './src/theme/tokens';
@@ -38,6 +55,16 @@ function AppShell() {
   const [activeTab, setActiveTab] = useState<TabKey>('HOME');
   const [aiReportMode, setAiReportMode] = useState(false);
   const [aiInitialPrompt, setAiInitialPrompt] = useState<string | null>(null);
+  const [timetableInitialTab, setTimetableInitialTab] = useState<'CLASSES' | 'TARGETS'>('CLASSES');
+  const [teacherMarksMode, setTeacherMarksMode] = useState<TeacherMarksMode>('MARKS');
+  const [teacherMarksClassId, setTeacherMarksClassId] = useState<number | undefined>(undefined);
+  const [teacherMarksSubjectId, setTeacherMarksSubjectId] = useState<number | undefined>(undefined);
+  const [accountantPayStatus, setAccountantPayStatus] = useState<'PAID' | 'OWING'>('PAID');
+  const [accountantAutoRecord, setAccountantAutoRecord] = useState(false);
+  const [adminRequestFilter, setAdminRequestFilter] = useState<AdminRequestQuickFilter>('ALL');
+  const [adminRequestSchoolId, setAdminRequestSchoolId] = useState<number | null>(null);
+  const [adminAutoCreateTicket, setAdminAutoCreateTicket] = useState(false);
+  const [adminSelectedSchoolId, setAdminSelectedSchoolId] = useState<number | null>(null);
 
   const tabs = useMemo(
     () => (user ? getTabsForRole(user.primaryRole) : null),
@@ -65,9 +92,7 @@ function AppShell() {
     return (
       <SafeAreaView style={safeAreaStyle}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
-        <View style={styles.restoringContainer}>
-          <HomeWireframeSkeleton />
-        </View>
+        <BrandedSplashLoader />
       </SafeAreaView>
     );
   }
@@ -104,6 +129,21 @@ function AppShell() {
   const renderActiveScreen = () => {
     switch (activeTab) {
       case 'HOME':
+        if (isSuperAdminRole(user.primaryRole)) {
+          return (
+            <AdminHomeScreen
+              onOpenRequests={(filter = 'ALL', schoolId = null) => {
+                setAdminRequestFilter(filter);
+                setAdminRequestSchoolId(schoolId);
+                setActiveTab('ADMIN_REQUESTS');
+              }}
+              onOpenUsers={(schoolId = null) => {
+                setAdminSelectedSchoolId(schoolId);
+                setActiveTab('ADMIN_USERS');
+              }}
+            />
+          );
+        }
         if (user.primaryRole === 'HEAD') {
           return (
             <HeadHomeScreen
@@ -120,7 +160,86 @@ function AppShell() {
             />
           );
         }
+        if (user.primaryRole === 'SENIOR_MASTER' || user.primaryRole === 'SENIOR_WOMAN') {
+          return (
+            <SeniorMasterHomeScreen
+              onOpenManageClasses={() => setActiveTab('MANAGE_CLASSES')}
+              onOpenProgress={() => setActiveTab('PROGRESS')}
+            />
+          );
+        }
+        if (user.primaryRole === 'TEACHER' || user.primaryRole === 'HOD') {
+          return (
+            <TeacherHomeScreen
+              onOpenLogExercise={(classId, subjectId) => {
+                setTeacherMarksMode('EXERCISE');
+                setTeacherMarksClassId(classId);
+                setTeacherMarksSubjectId(subjectId);
+                setActiveTab('MARKS');
+              }}
+              onOpenRecordMarks={(classId, subjectId) => {
+                setTeacherMarksMode('MARKS');
+                setTeacherMarksClassId(classId);
+                setTeacherMarksSubjectId(subjectId);
+                setActiveTab('MARKS');
+              }}
+              onOpenDeptVerify={() => {
+                setTeacherMarksMode('VERIFY');
+                setActiveTab('MARKS');
+              }}
+            />
+          );
+        }
+        if (
+          user.primaryRole === 'ACCOUNTANT' ||
+          user.primaryRole === 'BURSAR' ||
+          user.primaryRole === 'ACCOUNTS_CLERK'
+        ) {
+          return (
+            <AccountantHomeScreen
+              onOpenPayments={(initialStatus = 'PAID', openRecordModal = false) => {
+                setAccountantPayStatus(initialStatus);
+                setAccountantAutoRecord(openRecordModal);
+                setActiveTab('PAYMENTS');
+              }}
+              onSendReminderAi={handleOpenAiPromptFromHead}
+            />
+          );
+        }
+        if (user.primaryRole === 'STUDENT' || user.primaryRole === 'PARENT') {
+          return <StudentHomeScreen onPayFees={() => setActiveTab('PORTAL_FEES')} />;
+        }
         return <HomeScreen />;
+      case 'MANAGE_CLASSES':
+        return <ManageClassesScreen />;
+      case 'TIMETABLE':
+        if (user.primaryRole === 'TEACHER' || user.primaryRole === 'HOD') {
+          return <TeacherTimetableScreen />;
+        }
+        return <TimetableScreen initialTab={timetableInitialTab} />;
+      case 'PROGRESS':
+        return <ProgressScreen />;
+      case 'ADMIN_REQUESTS':
+        return (
+          <AdminRequestsScreen
+            initialTypeFilter={adminRequestFilter}
+            initialSchoolId={adminRequestSchoolId}
+            autoOpenCreate={adminAutoCreateTicket}
+            onAutoOpenConsumed={() => setAdminAutoCreateTicket(false)}
+          />
+        );
+      case 'ADMIN_USERS':
+        return (
+          <AdminUsersScreen
+            initialSchoolId={adminSelectedSchoolId}
+            onCreateTicketForSchool={(schoolId) => {
+              setAdminRequestFilter('ALL');
+              setAdminRequestSchoolId(schoolId);
+              setAdminAutoCreateTicket(true);
+              setActiveTab('ADMIN_REQUESTS');
+            }}
+          />
+        );
       case 'SETTINGS':
         return <SettingsScreen />;
       case 'FILES':
@@ -141,6 +260,14 @@ function AppShell() {
             }}
           />
         );
+      case 'PAYMENTS':
+        return (
+          <AccountantPaymentsScreen
+            initialStatus={accountantPayStatus}
+            autoOpenRecord={accountantAutoRecord}
+            onAutoOpenConsumed={() => setAccountantAutoRecord(false)}
+          />
+        );
       case 'FEES':
         return <FeesScreen />;
       case 'RECEIPTS':
@@ -150,13 +277,22 @@ function AppShell() {
       case 'REGISTER':
         return <AttendanceScreen mode="REGISTER" />;
       case 'MARKS':
+        if (user.primaryRole === 'TEACHER' || user.primaryRole === 'HOD') {
+          return (
+            <TeacherMarksScreen
+              initialMode={teacherMarksMode}
+              initialClassId={teacherMarksClassId}
+              initialSubjectId={teacherMarksSubjectId}
+            />
+          );
+        }
         return <MarksScreen />;
       case 'ENROL':
         return <EnrolOcrScreen />;
       case 'REPORTS':
         return <ReportsScreen />;
       case 'PORTAL_FEES':
-        return <FeeStatementScreen />;
+        return <StudentFeesScreen />;
       default:
         return <HomeScreen />;
     }

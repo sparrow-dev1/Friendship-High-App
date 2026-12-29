@@ -35,4 +35,10 @@ build/
 ### Environment ###
 .env
 .env.*
+src/main/resources/application-local.yml
+target/
+*.log
+application-local.yml
+application-local.properties
+uploads/
 

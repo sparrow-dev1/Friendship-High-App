@@ -1,8 +1,28 @@
 import { getApiBaseUrl } from '../config';
 import { apiRequest, apiUpload } from './client';
 import {
+  AccountantOverviewResponse,
+  AdminCreateTicketRequest,
+  AdminDashboardSummaryResponse,
+  AdminOverviewResponse,
+  AdminResolveRequest,
+  AdminUpdateUserRequest,
+  AdminUserItem,
+  ChangeAdminPasswordRequest,
+  PlatformStatusResponse,
+  RegisterSchoolRequest,
+  RegisterSchoolResponse,
+  SchoolDetailResponse,
+  SchoolStatus,
+  SchoolSummaryItem,
+  UpdatePlatformSettingsRequest,
+  AnalyzeClassRequest,
+  AnalyzeClassResponse,
   AssessmentResponse,
   AssessmentStatus,
+  AssignHodRequest,
+  AssignHodResponse,
+  AssignSubjectTeacherRequest,
   AssignableLeadershipRole,
   AtRiskAbsenteeResponse,
   AttendanceRecordResponse,
@@ -13,39 +33,79 @@ import {
   BulkMarksResponse,
   CapturePaymentRequest,
   ChatResponse,
+  ClassStudentRow,
+  ClassSubjectTeacherItem,
+  CreateDepartmentReportRequest,
   CreateHeadStaffRequest,
   CreateHeadStudentRequest,
+  CreateSupportIssueRequest,
   DailySummaryResponse,
+  DepartmentItem,
+  DepartmentReportResponse,
   DepositSlipOcrResponse,
   DeputyDashboardResponse,
   DirectoryResponse,
+  DraftCommentRequest,
+  DraftCommentResponse,
   DraftReportCommentResponse,
   EnrolmentFormOcrResponse,
   EnrollmentResponse,
+  ExerciseProgressResponse,
+  ExerciseTargetResponse,
   HeadDashboardResponse,
   HeadDocumentResponse,
   HeadFolderResponse,
+  HodAssessmentReviewItem,
+  HodDepartmentOverviewResponse,
+  LogExerciseRequest,
+  LogExerciseResponse,
   LoginRequest,
   LoginResponse,
+  ManagedClassItem,
+  ManualPaymentRequest,
   MarkSheetOcrResponse,
   MarksProgressResponse,
+  OcrScanResponse,
+  ParsedTimetableEntry,
   PaymentResponse,
   PaymentStatus,
+  PaynowInitiateRequest,
+  PaynowInitiateResponse,
+  PaynowStatusResponse,
+  ProgressPeriod,
+  PublishTimetableRequest,
+  PublishTimetableResponse,
+  ReceiptPopResponse,
+  RecordMarksRequest,
+  RecordMarksResponse,
   RejectPaymentRequest,
+  ResolvePasswordResetRequest,
+  SaveRegisterRequest,
+  SaveRegisterResponse,
   SchoolClassResponse,
   StaffDirectoryItem,
   StaffMemberResponse,
   StudentDirectoryItem,
+  StudentLedgerRow,
   StudentMarkResponse,
+  StudentOverviewResponse,
   StudentStatementResponse,
   SubjectResponse,
+  SupportRequestItem,
+  TeacherOptionItem,
+  TeacherTodayResponse,
   TermReportCardResponse,
   TermReportCommentResponse,
   TermResponse,
+  TimetableSlotResponse,
+  TimetableUploadPreviewResponse,
   UpdateStaffStatusRequest,
   UpdateStudentStatusRequest,
   UpdateTermReportCommentRequest,
   UploadFileAsset,
+  UpsertClassRequest,
+  UpsertExerciseTargetRequest,
+  UpsertTimetableSlotRequest,
   UserProfileResponse,
   VerifyPaymentResponse,
 } from './types';
@@ -72,6 +132,35 @@ export const authApi = {
   async me(): Promise<UserProfileResponse> {
     const res = await apiRequest<UserProfileResponse>('/auth/me');
     return unwrap(res.data, 'Unable to load user profile');
+  },
+
+  async forgotPassword(usernameOrEmail: string, note?: string): Promise<{
+    message: string;
+    resetCodePreview: string | null;
+    expiresInMinutes: number;
+  }> {
+    const res = await apiRequest<{
+      message: string;
+      resetCodePreview: string | null;
+      expiresInMinutes: number;
+    }>('/auth/forgot-password', {
+      method: 'POST',
+      body: { usernameOrEmail, note },
+      skipAuth: true,
+    });
+    return unwrap(res.data, 'Unable to submit password reset request');
+  },
+
+  async resetPassword(request: {
+    usernameOrEmail: string;
+    resetCode: string;
+    newPassword: string;
+  }): Promise<void> {
+    await apiRequest<void>('/auth/reset-password', {
+      method: 'POST',
+      body: request,
+      skipAuth: true,
+    });
   },
 };
 
@@ -458,5 +547,441 @@ export const headApi = {
       body: request,
     });
     return unwrap(res.data, 'Failed to update student status');
+  },
+};
+
+// ------------------------------------------------------------------ Senior Master (V10)
+
+export const seniorMasterApi = {
+  async listTargets(): Promise<ExerciseTargetResponse[]> {
+    const res = await apiRequest<ExerciseTargetResponse[]>('/senior-master/targets');
+    return res.data ?? [];
+  },
+
+  async createTarget(request: UpsertExerciseTargetRequest): Promise<ExerciseTargetResponse> {
+    const res = await apiRequest<ExerciseTargetResponse>('/senior-master/targets', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to save exercise target');
+  },
+
+  async updateTarget(
+    id: number,
+    request: UpsertExerciseTargetRequest
+  ): Promise<ExerciseTargetResponse> {
+    const res = await apiRequest<ExerciseTargetResponse>(`/senior-master/targets/${id}`, {
+      method: 'PUT',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to update exercise target');
+  },
+
+  async listTimetable(classId?: number): Promise<TimetableSlotResponse[]> {
+    const res = await apiRequest<TimetableSlotResponse[]>('/senior-master/timetable', {
+      query: { classId },
+    });
+    return res.data ?? [];
+  },
+
+  async createTimetableSlot(request: UpsertTimetableSlotRequest): Promise<TimetableSlotResponse> {
+    const res = await apiRequest<TimetableSlotResponse>('/senior-master/timetable', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to save timetable slot');
+  },
+
+  async updateTimetableSlot(
+    id: number,
+    request: UpsertTimetableSlotRequest
+  ): Promise<TimetableSlotResponse> {
+    const res = await apiRequest<TimetableSlotResponse>(`/senior-master/timetable/${id}`, {
+      method: 'PUT',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to update timetable slot');
+  },
+
+  async listTeachers(): Promise<TeacherOptionItem[]> {
+    const res = await apiRequest<TeacherOptionItem[]>('/senior-master/teachers');
+    return res.data ?? [];
+  },
+
+  async getProgress(period: ProgressPeriod = 'WEEKLY'): Promise<ExerciseProgressResponse> {
+    const res = await apiRequest<ExerciseProgressResponse>('/senior-master/progress', {
+      query: { period },
+    });
+    return unwrap(res.data, 'Exercise progress unavailable');
+  },
+
+  async uploadTimetable(file: UploadFileAsset): Promise<TimetableUploadPreviewResponse> {
+    const res = await apiUpload<TimetableUploadPreviewResponse>(
+      '/senior-master/timetable/upload',
+      file
+    );
+    return unwrap(res.data, 'Failed to parse timetable document');
+  },
+
+  async publishTimetable(request: PublishTimetableRequest): Promise<PublishTimetableResponse> {
+    const res = await apiRequest<PublishTimetableResponse>('/senior-master/timetable/publish', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to publish timetable');
+  },
+
+  async listManagedClasses(): Promise<ManagedClassItem[]> {
+    const res = await apiRequest<ManagedClassItem[]>('/senior-master/classes');
+    return res.data ?? [];
+  },
+
+  async createClass(request: UpsertClassRequest): Promise<ManagedClassItem> {
+    const res = await apiRequest<ManagedClassItem>('/senior-master/classes', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to create class');
+  },
+
+  async updateClass(id: number, request: UpsertClassRequest): Promise<ManagedClassItem> {
+    const res = await apiRequest<ManagedClassItem>(`/senior-master/classes/${id}`, {
+      method: 'PUT',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to update class');
+  },
+
+  async assignSubjectTeacher(
+    classId: number,
+    request: AssignSubjectTeacherRequest
+  ): Promise<ClassSubjectTeacherItem> {
+    const res = await apiRequest<ClassSubjectTeacherItem>(
+      `/senior-master/classes/${classId}/subject-teachers`,
+      {
+        method: 'POST',
+        body: request,
+      }
+    );
+    return unwrap(res.data, 'Failed to assign subject teacher');
+  },
+
+  async removeSubjectTeacher(classId: number, allocationId: number): Promise<void> {
+    await apiRequest(`/senior-master/classes/${classId}/subject-teachers/${allocationId}`, {
+      method: 'DELETE',
+    });
+  },
+};
+
+// ------------------------------------------------------------------ Teacher, H.O.D. & Leadership (V12)
+
+export const teacherHodApi = {
+  async listDepartments(): Promise<DepartmentItem[]> {
+    const res = await apiRequest<DepartmentItem[]>('/leadership/departments');
+    return res.data ?? [];
+  },
+
+  async assignHod(staffUserId: number, request: AssignHodRequest): Promise<AssignHodResponse> {
+    const res = await apiRequest<AssignHodResponse>(`/leadership/staff/${staffUserId}/assign-hod`, {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to update H.O.D. assignment');
+  },
+
+  async getTodayTimetable(): Promise<TeacherTodayResponse> {
+    const res = await apiRequest<TeacherTodayResponse>('/teacher/timetable/today');
+    return unwrap(res.data, 'Teacher timetable unavailable');
+  },
+
+  async getClassStudents(classId: number): Promise<ClassStudentRow[]> {
+    const res = await apiRequest<ClassStudentRow[]>(`/teacher/classes/${classId}/students`);
+    return res.data ?? [];
+  },
+
+  async saveRegister(request: SaveRegisterRequest): Promise<SaveRegisterResponse> {
+    const res = await apiRequest<SaveRegisterResponse>('/teacher/registers', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to save register');
+  },
+
+  async logExercise(request: LogExerciseRequest): Promise<LogExerciseResponse> {
+    const res = await apiRequest<LogExerciseResponse>('/teacher/exercises', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to log exercise');
+  },
+
+  async recordMarks(request: RecordMarksRequest): Promise<RecordMarksResponse> {
+    const res = await apiRequest<RecordMarksResponse>('/teacher/marks', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to record marks');
+  },
+
+  async ocrScanMarkSheet(classId: number, file: UploadFileAsset): Promise<OcrScanResponse> {
+    const res = await apiUpload<OcrScanResponse>('/teacher/marks/ocr-scan', file, { classId });
+    return unwrap(res.data, 'Mark sheet OCR scan failed');
+  },
+
+  async draftStudentComment(request: DraftCommentRequest): Promise<DraftCommentResponse> {
+    const res = await apiRequest<DraftCommentResponse>('/teacher/marks/draft-comment', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to draft student comment');
+  },
+
+  async analyzeClassMarks(request: AnalyzeClassRequest): Promise<AnalyzeClassResponse> {
+    const res = await apiRequest<AnalyzeClassResponse>('/teacher/marks/analyze-class', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Class analysis unavailable');
+  },
+
+  async getDepartmentOverview(): Promise<HodDepartmentOverviewResponse> {
+    const res = await apiRequest<HodDepartmentOverviewResponse>('/hod/department/overview');
+    return unwrap(res.data, 'Department overview unavailable');
+  },
+
+  async verifyDepartmentAssessment(assessmentId: number): Promise<HodAssessmentReviewItem> {
+    const res = await apiRequest<HodAssessmentReviewItem>(
+      `/hod/department/assessments/${assessmentId}/verify`,
+      { method: 'POST' }
+    );
+    return unwrap(res.data, 'Failed to verify assessment');
+  },
+
+  async createDepartmentReport(
+    request: CreateDepartmentReportRequest
+  ): Promise<DepartmentReportResponse> {
+    const res = await apiRequest<DepartmentReportResponse>('/hod/department/reports', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to submit department report');
+  },
+};
+
+// ------------------------------------------------------------------ Student / Parent & Paynow (V13)
+
+export const studentPaynowApi = {
+  async getOverview(): Promise<StudentOverviewResponse> {
+    const res = await apiRequest<StudentOverviewResponse>('/student/overview');
+    return unwrap(res.data, 'Student overview unavailable');
+  },
+
+  async initiatePaynow(request: PaynowInitiateRequest): Promise<PaynowInitiateResponse> {
+    const res = await apiRequest<PaynowInitiateResponse>('/payments/paynow/initiate', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to initiate Paynow payment');
+  },
+
+  async getPaynowStatus(reference: string): Promise<PaynowStatusResponse> {
+    const res = await apiRequest<PaynowStatusResponse>(
+      `/payments/paynow/${encodeURIComponent(reference)}/status`
+    );
+    return unwrap(res.data, 'Payment status unavailable');
+  },
+};
+
+// ------------------------------------------------------------------ Accountant (V14)
+
+export const accountantApi = {
+  async getOverview(): Promise<AccountantOverviewResponse> {
+    const res = await apiRequest<AccountantOverviewResponse>('/accountant/overview');
+    return unwrap(res.data, 'Accountant overview unavailable');
+  },
+
+  async listPayments(
+    status: 'PAID' | 'OWING' = 'PAID',
+    currency: 'ALL' | 'USD' | 'ZiG' = 'ALL',
+    q?: string
+  ): Promise<StudentLedgerRow[]> {
+    const res = await apiRequest<StudentLedgerRow[]>('/accountant/payments', {
+      query: { status, currency, q: q && q.trim().length > 0 ? q.trim() : undefined },
+    });
+    return res.data ?? [];
+  },
+
+  async recordManualPayment(request: ManualPaymentRequest): Promise<ReceiptPopResponse> {
+    const res = await apiRequest<ReceiptPopResponse>('/accountant/payments/manual', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to record manual payment');
+  },
+
+  async getReceiptPop(receiptId: number): Promise<ReceiptPopResponse> {
+    const res = await apiRequest<ReceiptPopResponse>(`/accountant/receipts/${receiptId}/pop`);
+    return unwrap(res.data, 'Receipt POP unavailable');
+  },
+};
+
+
+// ------------------------------------------------------------------ Staff Support & Admin (V16)
+
+export const supportApi = {
+  async submitIssue(request: CreateSupportIssueRequest): Promise<SupportRequestItem> {
+    const res = await apiRequest<SupportRequestItem>('/support/issues', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to submit issue');
+  },
+
+  async listMyIssues(): Promise<SupportRequestItem[]> {
+    const res = await apiRequest<SupportRequestItem[]>('/support/my-issues');
+    return res.data ?? [];
+  },
+};
+
+export const adminApi = {
+  async getDashboardSummary(): Promise<AdminDashboardSummaryResponse> {
+    const res = await apiRequest<AdminDashboardSummaryResponse>('/admin/dashboard/summary');
+    return unwrap(res.data, 'Platform dashboard summary unavailable');
+  },
+
+  async getOverview(): Promise<AdminOverviewResponse> {
+    const res = await apiRequest<AdminOverviewResponse>('/admin/overview');
+    return unwrap(res.data, 'Admin overview unavailable');
+  },
+
+  async listSchools(): Promise<SchoolSummaryItem[]> {
+    const res = await apiRequest<SchoolSummaryItem[]>('/admin/schools');
+    return res.data ?? [];
+  },
+
+  async registerSchool(request: RegisterSchoolRequest): Promise<RegisterSchoolResponse> {
+    const res = await apiRequest<RegisterSchoolResponse>('/admin/schools', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to register school');
+  },
+
+  async getSchoolDetail(
+    schoolId: number,
+    params?: { q?: string; role?: string }
+  ): Promise<SchoolDetailResponse> {
+    const res = await apiRequest<SchoolDetailResponse>(`/admin/schools/${schoolId}`, {
+      query: params,
+    });
+    return unwrap(res.data, 'Unable to load school details');
+  },
+
+  async updateSchoolStatus(
+    schoolId: number,
+    status: SchoolStatus
+  ): Promise<SchoolSummaryItem> {
+    const res = await apiRequest<SchoolSummaryItem>(`/admin/schools/${schoolId}/status`, {
+      method: 'PATCH',
+      body: { status },
+    });
+    return unwrap(res.data, 'Unable to update school status');
+  },
+
+  async listRequests(params?: {
+    schoolId?: number | null;
+    status?: string;
+    type?: string;
+  }): Promise<SupportRequestItem[]> {
+    const res = await apiRequest<SupportRequestItem[]>('/admin/requests', {
+      query: {
+        schoolId: params?.schoolId ?? undefined,
+        status: params?.status,
+        type: params?.type,
+      },
+    });
+    return res.data ?? [];
+  },
+
+  async createRequest(request: AdminCreateTicketRequest): Promise<SupportRequestItem> {
+    const res = await apiRequest<SupportRequestItem>('/admin/requests', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to create support ticket');
+  },
+
+  async resolveRequest(
+    requestId: number,
+    request: AdminResolveRequest = {}
+  ): Promise<SupportRequestItem> {
+    const res = await apiRequest<SupportRequestItem>(`/admin/requests/${requestId}/resolve`, {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to resolve request');
+  },
+
+  async resolvePasswordReset(
+    requestId: number,
+    request: ResolvePasswordResetRequest
+  ): Promise<SupportRequestItem> {
+    const res = await apiRequest<SupportRequestItem>(`/admin/requests/${requestId}/resolve`, {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to reset password');
+  },
+
+  async resolveIssue(requestId: number, resolutionNote?: string): Promise<SupportRequestItem> {
+    const res = await apiRequest<SupportRequestItem>(`/admin/requests/${requestId}/resolve`, {
+      method: 'PATCH',
+      body: { resolutionNote },
+    });
+    return unwrap(res.data, 'Unable to resolve issue');
+  },
+
+  async listUsers(): Promise<AdminUserItem[]> {
+    const res = await apiRequest<AdminUserItem[]>('/admin/users');
+    return res.data ?? [];
+  },
+
+  async resetUserPassword(userId: number, newPassword: string): Promise<string> {
+    const res = await apiRequest<string>(`/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      body: { newPassword },
+    });
+    return res.data ?? 'Password reset successfully.';
+  },
+
+  async updateUser(userId: number, request: AdminUpdateUserRequest): Promise<AdminUserItem> {
+    const res = await apiRequest<AdminUserItem>(`/admin/users/${userId}`, {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to update user');
+  },
+
+  async getPlatformStatus(): Promise<PlatformStatusResponse> {
+    const res = await apiRequest<PlatformStatusResponse>('/admin/platform/status');
+    return unwrap(res.data, 'Platform status unavailable');
+  },
+
+  async updatePlatformSettings(
+    request: UpdatePlatformSettingsRequest
+  ): Promise<PlatformStatusResponse> {
+    const res = await apiRequest<PlatformStatusResponse>('/admin/platform/settings', {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to update platform settings');
+  },
+
+  async changeOwnPassword(request: ChangeAdminPasswordRequest): Promise<string> {
+    const res = await apiRequest<string>('/admin/profile/change-password', {
+      method: 'POST',
+      body: request,
+    });
+    return res.data ?? 'Password updated successfully.';
   },
 };

@@ -123,11 +123,7 @@ export function AiChatScreen({
     setError(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'image/*',
-        ],
+        type: '*/*',
         copyToCacheDirectory: true,
       });
       if (!result.canceled && result.assets?.[0]) {
@@ -135,7 +131,8 @@ export function AiChatScreen({
         setAttachedFile({
           uri: asset.uri,
           name: asset.name || 'document.pdf',
-          type: asset.mimeType || 'application/pdf',
+          type: asset.mimeType || 'application/octet-stream',
+          file: (asset as unknown as { file?: Blob }).file,
         });
       }
     } catch (err) {
@@ -147,21 +144,30 @@ export function AiChatScreen({
     setAttachModalVisible(false);
     setError(null);
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        setError('Camera permission is required to scan a document.');
-        return;
+      let res: ImagePicker.ImagePickerResult;
+      if (Platform.OS === 'web') {
+        res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.6,
+        });
+      } else {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setError('Camera permission is required to scan a document.');
+          return;
+        }
+        res = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.6,
+        });
       }
-      const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-      });
       if (!res.canceled && res.assets?.[0]) {
         const asset = res.assets[0];
         setAttachedFile({
           uri: asset.uri,
           name: asset.fileName || `scan-${new Date().toISOString().slice(0, 10)}.jpg`,
           type: asset.mimeType || 'image/jpeg',
+          file: (asset as unknown as { file?: Blob }).file,
         });
       }
     } catch (err) {
@@ -190,10 +196,9 @@ export function AiChatScreen({
     setSending(true);
 
     try {
-      const response =
-        canFileAndPrint && currentAttachment
-          ? await aiApi.chatWithDocument(promptText, currentAttachment)
-          : await aiApi.chat(promptText);
+      const response = currentAttachment
+        ? await aiApi.chatWithDocument(promptText, currentAttachment)
+        : await aiApi.chat(promptText);
 
       const aiMsg: ChatMessageItem = {
         id: `a-${Date.now()}`,

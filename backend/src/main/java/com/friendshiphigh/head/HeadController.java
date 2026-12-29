@@ -1,5 +1,7 @@
 package com.friendshiphigh.head;
 
+import com.friendshiphigh.auth.PasswordResetService;
+import com.friendshiphigh.auth.PasswordResetService.AdminResetPasswordRequest;
 import com.friendshiphigh.common.ApiResponse;
 import com.friendshiphigh.head.dto.HeadDtos.AssignStaffRoleRequest;
 import com.friendshiphigh.head.dto.HeadDtos.AttendanceTodayResponse;
@@ -50,6 +52,7 @@ public class HeadController {
     private static final String HEAD_OR_DEPUTY = "hasAnyRole('HEAD', 'DEPUTY_HEAD')";
 
     private final HeadService headService;
+    private final PasswordResetService passwordResetService;
 
     private static boolean isHead(CustomUserDetails user) {
         return user != null && user.getRoles().contains("HEAD");
@@ -128,7 +131,7 @@ public class HeadController {
     }
 
     @PutMapping("/staff/{userId}/role")
-    @PreAuthorize(HEAD_ONLY)
+    @PreAuthorize(HEAD_OR_DEPUTY)
     public ResponseEntity<ApiResponse<StaffMemberResponse>> assignStaffRole(
             @PathVariable Long userId,
             @Valid @RequestBody AssignStaffRoleRequest request,
@@ -137,6 +140,16 @@ public class HeadController {
                 "Staff role updated",
                 headService.assignStaffRole(userId, request, currentUser.getId())
         ));
+    }
+
+    @PostMapping("/staff/{userId}/reset-password")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<String>> resetStaffPassword(
+            @PathVariable Long userId,
+            @Valid @RequestBody AdminResetPasswordRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        String msg = passwordResetService.adminResetPassword(userId, request.newPassword(), currentUser.getId());
+        return ResponseEntity.ok(ApiResponse.ok(msg, msg));
     }
 
     @GetMapping("/marks-progress")
@@ -179,7 +192,7 @@ public class HeadController {
     }
 
     @PostMapping("/staff")
-    @PreAuthorize(HEAD_ONLY)
+    @PreAuthorize(HEAD_OR_DEPUTY)
     public ResponseEntity<ApiResponse<StaffDirectoryItem>> createStaff(
             @Valid @RequestBody CreateHeadStaffRequest request,
             @AuthenticationPrincipal CustomUserDetails currentUser) {

@@ -17,4 +17,6 @@ public class LoginResponse {
     private String username;
     private String fullName;
     private List<String> roles;
+    private Long schoolId;
+    private String schoolName;
 }

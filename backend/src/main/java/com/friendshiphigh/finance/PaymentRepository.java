@@ -54,6 +54,15 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
             """)
     List<Object[]> sumByCurrencyAndStatus(@Param("enrollmentId") Long enrollmentId);
 
+    /** Bulk [enrollmentId, currency, status, sum(amount)] for an entire term (eliminates N+1). */
+    @Query("""
+            select p.enrollment.id, p.currency, p.status, coalesce(sum(p.amount), 0)
+            from Payment p
+            where p.enrollment.term.id = :termId
+            group by p.enrollment.id, p.currency, p.status
+            """)
+    List<Object[]> sumByEnrollmentCurrencyAndStatusForTerm(@Param("termId") Long termId);
+
     /** [currency, paymentMethod, count, sum(amount)] for ledger entries confirmed in the window. */
     @Query("""
             select p.currency, p.paymentMethod, count(p), coalesce(sum(p.amount), 0)

@@ -4,7 +4,12 @@
     "slug": "friendship-high",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/fhs-crest.jpg",
+    "splash": {
+      "image": "./assets/fhs-crest.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#FFFFFF"
+    },
     "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-secure-store",
@@ -30,10 +35,8 @@
     "android": {
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/fhs-crest.jpg"
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
@@ -42,7 +45,7 @@
       "package": "com.sparrowdev1.friendshiphigh"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/fhs-crest.jpg"
     },
     "extra": {
       "eas": {

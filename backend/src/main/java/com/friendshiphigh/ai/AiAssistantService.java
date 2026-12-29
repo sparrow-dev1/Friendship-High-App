@@ -253,7 +253,55 @@ public class AiAssistantService {
         boolean isHead = user.getRoles().contains("HEAD");
         boolean isDeputy = !isHead && user.getRoles().contains("DEPUTY_HEAD");
         if (!isHead && !isDeputy) {
-            throw new AccessDeniedException("Only HEAD or DEPUTY_HEAD can file documents via AI chat");
+            // Non-Head/Deputy roles (Accountant, Receptionist, Teacher, Student, Parent, Admin) can analyze uploaded/scanned files in AI Chat
+            String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "document";
+            String instruction = (message == null || message.isBlank())
+                    ? "Summarize and extract the key details from this attached file (" + fileName + ")."
+                    : message.trim();
+            String reply;
+            if (geminiClientService.isConfigured()) {
+                try {
+                    String mime = file.getContentType() != null && !file.getContentType().isBlank()
+                            ? file.getContentType()
+                            : "application/octet-stream";
+                    if (mime.startsWith("image/") || mime.contains("pdf")) {
+                        String prompt = "The user attached '" + fileName + "' and asked: " + instruction
+                                + "\nReturn JSON: {\"summary\":\"clear, concise helpful answer\"}";
+                        var node = geminiClientService.generateJsonFromImage(
+                                "You are the Friendship High School AI assistant. Help the user analyze the uploaded document concisely.",
+                                prompt,
+                                file.getBytes(),
+                                mime
+                        );
+                        reply = node.path("summary").asText(node.toString());
+                    } else {
+                        reply = geminiClientService.generateText(
+                                "You are the Friendship High School AI assistant.",
+                                "User attached file '" + fileName + "' (" + file.getSize() + " bytes) and asked: " + instruction
+                        );
+                    }
+                } catch (Exception ex) {
+                    reply = "Received \"" + fileName + "\" (" + file.getSize() + " bytes). "
+                            + "I could not read its contents automatically right now — please describe any specific question you have about it.";
+                }
+            } else {
+                reply = "Received \"" + fileName + "\" (" + file.getSize() + " bytes) for your request: \"" + instruction
+                        + "\". Configure GEMINI_API_KEY on the server to enable live AI analysis of attached documents and scans.";
+            }
+
+            return new ChatResponse(
+                    reply,
+                    geminiClientService.getModel(),
+                    geminiClientService.isConfigured(),
+                    List.of("DOCUMENT_ATTACHMENT"),
+                    OffsetDateTime.now(),
+                    false,
+                    fileName,
+                    null,
+                    fileName,
+                    null,
+                    null
+            );
         }
 
         String folderScope = isHead ? "HEAD" : "DEPUTY";

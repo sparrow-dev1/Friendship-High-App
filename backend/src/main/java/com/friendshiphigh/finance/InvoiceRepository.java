@@ -39,4 +39,13 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
             group by i.currency
             """)
     List<Object[]> sumInvoicedByCurrency(@Param("enrollmentId") Long enrollmentId);
+
+    /** Bulk [enrollmentId, currency, sum(totalAmount)] for an entire term (eliminates N+1). */
+    @Query("""
+            select i.enrollment.id, i.currency, coalesce(sum(i.totalAmount), 0)
+            from Invoice i
+            where i.enrollment.term.id = :termId
+            group by i.enrollment.id, i.currency
+            """)
+    List<Object[]> sumInvoicedByEnrollmentAndCurrencyForTerm(@Param("termId") Long termId);
 }

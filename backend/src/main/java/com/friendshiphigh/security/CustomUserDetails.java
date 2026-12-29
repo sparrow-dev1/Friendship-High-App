@@ -1,5 +1,6 @@
 package com.friendshiphigh.security;
 
+import com.friendshiphigh.schools.School;
 import com.friendshiphigh.users.Permission;
 import com.friendshiphigh.users.Role;
 import com.friendshiphigh.users.User;
@@ -17,17 +18,28 @@ import java.util.Set;
 public class CustomUserDetails implements UserDetails {
 
     private final Long id;
+    private final Long schoolId;
+    private final String schoolName;
+    private final String schoolStatus;
     private final String username;
     private final String email;
     private final String fullName;
     private final String password;
     private final boolean active;
+    private final boolean superAdmin;
     private final List<String> roles;
     private final List<String> permissions;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public CustomUserDetails(User user) {
+        this(user, null);
+    }
+
+    public CustomUserDetails(User user, School school) {
         this.id = user.getId();
+        this.schoolId = user.getSchoolId();
+        this.schoolName = school != null ? school.getName() : null;
+        this.schoolStatus = school != null ? school.getStatus() : null;
         this.username = user.getUsername();
         this.email = user.getEmail();
         this.fullName = user.getFullName();
@@ -47,9 +59,24 @@ public class CustomUserDetails implements UserDetails {
             }
         }
 
+        boolean hasPlatformRole = roleNames.contains("SUPER_ADMIN")
+                || (roleNames.contains("ADMIN") && user.getSchoolId() == null);
+        if (hasPlatformRole && !roleNames.contains("SUPER_ADMIN")) {
+            roleNames.add("SUPER_ADMIN");
+            grantedAuthorities.add(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"));
+        }
+
+        this.superAdmin = hasPlatformRole;
         this.roles = List.copyOf(roleNames);
         this.permissions = List.copyOf(permissionCodes);
         this.authorities = Set.copyOf(grantedAuthorities);
+    }
+
+    public boolean isSchoolInactive() {
+        if (superAdmin) {
+            return false;
+        }
+        return "INACTIVE".equalsIgnoreCase(schoolStatus);
     }
 
     @Override

@@ -12,6 +12,9 @@ public interface TeacherProfileRepository extends JpaRepository<TeacherProfile, 
     List<TeacherProfile> findAllByOrderByIdAsc();
 
     @EntityGraph(attributePaths = {"user", "mentorStaff"})
+    List<TeacherProfile> findBySchoolIdOrderByIdAsc(Long schoolId);
+
+    @EntityGraph(attributePaths = {"user", "mentorStaff"})
     List<TeacherProfile> findByActiveTrueOrderByIdAsc();
 
     @EntityGraph(attributePaths = {"user", "mentorStaff"})

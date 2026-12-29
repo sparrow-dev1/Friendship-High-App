@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Linking,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -67,7 +68,8 @@ export function FilesScreen() {
 
   const { data: folders, loading, refreshing, error, isOffline, refresh } = useApi(
     () => headApi.listFolders(),
-    []
+    [],
+    'head-files'
   );
 
   const openFolder = async (folder: HeadFolderResponse) => {
@@ -114,22 +116,23 @@ export function FilesScreen() {
     setNotice(null);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'image/*',
-        ],
+        type: '*/*',
         copyToCacheDirectory: true,
       });
       if (result.canceled || !result.assets?.[0]) {
         return;
       }
       const asset = result.assets[0];
+      if (asset.size && asset.size > 10 * 1024 * 1024) {
+        setActionError('Selected file exceeds the 10 MB upload limit.');
+        return;
+      }
       setUploading(true);
       const saved = await headApi.uploadFolderDocument(selectedFolder.id, {
         uri: asset.uri,
         name: asset.name || 'document.pdf',
-        type: asset.mimeType || 'application/pdf',
+        type: asset.mimeType || 'application/octet-stream',
+        file: (asset as unknown as { file?: Blob }).file,
       });
       setDocuments((prev) => [saved, ...prev]);
       setNotice(`Uploaded "${saved.title}" to ${selectedFolder.name}.`);
@@ -146,16 +149,24 @@ export function FilesScreen() {
     setActionError(null);
     setNotice(null);
     try {
-      const perm = await ImagePicker.requestCameraPermissionsAsync();
-      if (!perm.granted) {
-        setActionError('Camera permission is required to scan a letter to PDF.');
-        return;
+      let res: ImagePicker.ImagePickerResult;
+      if (Platform.OS === 'web') {
+        res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.6,
+        });
+      } else {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setActionError('Camera permission is required to scan a letter.');
+          return;
+        }
+        res = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.6,
+          base64: true,
+        });
       }
-      const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ['images'],
-        quality: 0.85,
-        base64: true,
-      });
       if (res.canceled || !res.assets?.[0]) {
         return;
       }
@@ -166,19 +177,28 @@ export function FilesScreen() {
       const dateTag = new Date().toISOString().slice(0, 10);
       const pdfFileName = `scanned-letter-${dateTag}.pdf`;
 
-      if (asset.base64) {
-        const mime = asset.mimeType || 'image/jpeg';
-        const html = `
-          <html>
-            <body style="margin:0;padding:16px;font-family:sans-serif;">
-              <div style="text-align:center;margin-bottom:8px;font-size:11px;color:#555;">
-                Friendship High School · ${escapeHtml(selectedFolder.name)} · ${dateTag}
-              </div>
-              <img src="data:${mime};base64,${asset.base64}" style="width:100%;height:auto;" />
-            </body>
-          </html>
-        `;
-        const { uri: pdfUri } = await Print.printToFileAsync({ html });
+      let pdfUri: string | null = null;
+      if (Platform.OS !== 'web' && asset.base64) {
+        try {
+          const mime = asset.mimeType || 'image/jpeg';
+          const html = `
+            <html>
+              <body style="margin:0;padding:16px;font-family:sans-serif;">
+                <div style="text-align:center;margin-bottom:8px;font-size:11px;color:#555;">
+                  Friendship High School · ${escapeHtml(selectedFolder.name)} · ${dateTag}
+                </div>
+                <img src="data:${mime};base64,${asset.base64}" style="width:100%;height:auto;" />
+              </body>
+            </html>
+          `;
+          const printed = await Print.printToFileAsync({ html });
+          pdfUri = printed.uri;
+        } catch {
+          pdfUri = null;
+        }
+      }
+
+      if (pdfUri) {
         const saved = await headApi.uploadFolderDocument(
           selectedFolder.id,
           {
@@ -190,22 +210,25 @@ export function FilesScreen() {
         );
         setDocuments((prev) => [saved, ...prev]);
         setNotice(`Scanned PDF saved to ${selectedFolder.name}.`);
-      } else {
-        const saved = await headApi.uploadFolderDocument(
-          selectedFolder.id,
-          {
-            uri: asset.uri,
-            name: asset.fileName || `scanned-letter-${dateTag}.jpg`,
-            type: asset.mimeType || 'image/jpeg',
-          },
-          `Scanned Letter (${dateTag})`
-        );
-        setDocuments((prev) => [saved, ...prev]);
-        setNotice(`Scanned letter saved to ${selectedFolder.name}.`);
+        await refresh();
+        return;
       }
+
+      const saved = await headApi.uploadFolderDocument(
+        selectedFolder.id,
+        {
+          uri: asset.uri,
+          name: asset.fileName || `scanned-letter-${dateTag}.jpg`,
+          type: asset.mimeType || 'image/jpeg',
+          file: (asset as unknown as { file?: Blob }).file,
+        },
+        `Scanned Letter (${dateTag})`
+      );
+      setDocuments((prev) => [saved, ...prev]);
+      setNotice(`Scanned letter saved to ${selectedFolder.name}.`);
       await refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to scan letter to PDF.');
+      setActionError(err instanceof Error ? err.message : 'Unable to scan letter.');
     } finally {
       setUploading(false);
     }

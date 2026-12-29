@@ -19,6 +19,8 @@ export interface LoginResponse {
   username: string;
   fullName: string;
   roles: string[];
+  schoolId?: number | null;
+  schoolName?: string | null;
 }
 
 export interface UserProfileResponse {
@@ -28,6 +30,8 @@ export interface UserProfileResponse {
   fullName: string;
   roles: string[];
   permissions: string[];
+  schoolId?: number | null;
+  schoolName?: string | null;
 }
 
 // ------------------------------------------------------------------ Academics
@@ -526,6 +530,8 @@ export interface UploadFileAsset {
   uri: string;
   name: string;
   type: string;
+  /** Optional native Web File/Blob object from DocumentPicker/ImagePicker */
+  file?: Blob;
 }
 
 // ------------------------------------------------------------------ Headmaster (V7)
@@ -686,6 +692,7 @@ export interface StaffDirectoryItem {
   institution: string | null;
   mentorStaffId: number | null;
   mentorStaffName: string | null;
+  phoneNumber?: string | null;
 }
 
 export interface StudentDirectoryItem {
@@ -742,12 +749,16 @@ export interface AttendanceTodayResponse {
 export interface CreateHeadStudentRequest {
   firstName: string;
   lastName: string;
+  studentId?: string;
   gender?: string;
   classId?: number;
+  parentName?: string;
+  parentPhone?: string;
 }
 
 export interface CreateHeadStaffRequest {
   fullName: string;
+  phoneNumber: string;
   ecNumber?: string;
   department?: string;
   specialization?: string;
@@ -801,4 +812,840 @@ export interface DeputyDashboardResponse {
   attentionItems: AttentionQueueItem[];
   formProgressGroups: FormProgressGroup[];
   notifications: HeadNotificationItem[];
+}
+
+// ------------------------------------------------------------------ Senior Master (V10)
+
+export type ProgressPeriod = 'WEEKLY' | 'MONTHLY' | 'TERMLY';
+
+export interface UpsertExerciseTargetRequest {
+  classId: number;
+  subjectId: number;
+  weeklyTarget: number;
+  monthlyTarget?: number;
+  termlyTarget?: number;
+}
+
+export interface ExerciseTargetResponse {
+  id: number;
+  termId: number;
+  termName: string;
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectName: string;
+  weeklyTarget: number;
+  monthlyTarget: number;
+  termlyTarget: number;
+  updatedAt: string;
+}
+
+export interface UpsertTimetableSlotRequest {
+  classId: number;
+  subjectId: number;
+  secondarySubjectId?: number | null;
+  teacherId?: number;
+  dayOfWeek: string;
+  periodNumber: number;
+  room?: string;
+}
+
+export interface TimetableSlotResponse {
+  id: number;
+  termId: number;
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  secondarySubjectId: number | null;
+  secondarySubjectName: string | null;
+  displayCode: string;
+  teacherId: number | null;
+  teacherName: string;
+  dayOfWeek: string;
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  room: string | null;
+}
+
+export interface ExerciseProgressItem {
+  targetId: number;
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectName: string;
+  teacherName: string;
+  actualLogged: number;
+  targetCount: number;
+  progressPct: number;
+  behindTarget: boolean;
+}
+
+export interface ExerciseProgressResponse {
+  period: ProgressPeriod;
+  termName: string;
+  academicYearName: string;
+  overallProgressPct: number;
+  targetsCount: number;
+  activeClassesCount: number;
+  behindTargetCount: number;
+  items: ExerciseProgressItem[];
+  formProgressGroups: FormProgressGroup[];
+}
+
+export interface TeacherOptionItem {
+  userId: number;
+  fullName: string;
+  department: string;
+}
+
+// ------------------------------------------------------------------ Teacher & H.O.D. (V12)
+
+export interface DepartmentItem {
+  id: number;
+  code: string;
+  name: string;
+}
+
+export interface AssignHodRequest {
+  departmentId: number;
+  isHod: boolean;
+}
+
+export interface AssignHodResponse {
+  staffUserId: number;
+  fullName: string;
+  departmentId: number;
+  departmentName: string;
+  isHod: boolean;
+}
+
+export interface TeacherLessonItem {
+  slotId: number;
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  displayCode: string;
+  dayOfWeek: string;
+  periodNumber: number;
+  startTime: string;
+  endTime: string;
+  room: string | null;
+  registerMarkedToday: boolean;
+}
+
+export interface NextDueItem {
+  type: 'REGISTER' | 'EXERCISE' | string;
+  title: string;
+  subtitle: string;
+  classId: number;
+  subjectId: number;
+}
+
+export interface TeacherClassSummary {
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  studentCount: number;
+  registerMarkedToday: boolean;
+  exercisesLoggedWeek: number;
+  exercisesTargetWeek: number;
+}
+
+export interface TeacherTodayResponse {
+  teacherUserId: number;
+  staffName: string;
+  isHod: boolean;
+  departmentId: number | null;
+  departmentName: string | null;
+  todayDayOfWeek: string;
+  isWeekend: boolean;
+  currentPeriodNumber: number | null;
+  currentLesson: TeacherLessonItem | null;
+  nextLesson: TeacherLessonItem | null;
+  minutesUntilNext: number | null;
+  todayLessons: TeacherLessonItem[];
+  weeklySlots: TeacherLessonItem[];
+  registersMarkedToday: number;
+  totalAssignedClasses: number;
+  exercisesLoggedThisWeek: number;
+  exercisesTargetThisWeek: number;
+  assignedClasses: TeacherClassSummary[];
+  nextDue: NextDueItem[];
+}
+
+export interface ClassStudentRow {
+  enrollmentId: number;
+  studentId: number;
+  admissionNumber: string;
+  fullName: string;
+  todayAttendanceStatus: string | null;
+}
+
+export interface SaveRegisterRequest {
+  classId: number;
+  attendanceDate?: string;
+  entries: Array<{
+    enrollmentId: number;
+    status: 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED';
+    remarks?: string;
+  }>;
+}
+
+export interface SaveRegisterResponse {
+  classId: number;
+  className: string;
+  attendanceDate: string;
+  totalSaved: number;
+  presentCount: number;
+  absentCount: number;
+}
+
+export interface LogExerciseRequest {
+  classId: number;
+  subjectId: number;
+  title: string;
+  maxScore?: number;
+  classComment?: string;
+  studentComments?: Array<{
+    enrollmentId: number;
+    score?: number;
+    comment?: string;
+  }>;
+}
+
+export interface LogExerciseResponse {
+  assessmentId: number;
+  title: string;
+  className: string;
+  subjectName: string;
+  commentsSaved: number;
+  weeklyActual: number;
+  weeklyTarget: number;
+  weeklyProgressPct: number;
+}
+
+export interface RecordMarksRequest {
+  classId: number;
+  subjectId: number;
+  assessmentName: string;
+  assessmentType?: 'COURSEWORK' | 'MID_TERM' | 'END_OF_TERM_PAPER' | 'PRACTICAL';
+  maxScore: number;
+  weightPercentage?: number;
+  marks: Array<{
+    enrollmentId: number;
+    rawScore?: number;
+    absent: boolean;
+    teacherComment?: string;
+  }>;
+}
+
+export interface RecordMarksResponse {
+  assessmentId: number;
+  assessmentName: string;
+  className: string;
+  subjectName: string;
+  marksSaved: number;
+  status: string;
+}
+
+export interface HodTeacherProgressItem {
+  teacherUserId: number;
+  fullName: string;
+  employeeNumber: string;
+  assignedClassesCount: number;
+  registersMarkedToday: number;
+  marksAssessmentsSubmitted: number;
+  exercisesLoggedWeek: number;
+  exercisesTargetWeek: number;
+  exerciseProgressPct: number;
+  needsReminder: boolean;
+}
+
+export interface HodAssessmentReviewItem {
+  assessmentId: number;
+  name: string;
+  className: string;
+  subjectName: string;
+  teacherName: string;
+  assessmentType: string;
+  status: string;
+  marksCount: number;
+  createdAt: string;
+}
+
+export interface DepartmentReportResponse {
+  id: number;
+  departmentId: number;
+  departmentName: string;
+  termName: string;
+  submittedByName: string;
+  title: string;
+  summary: string;
+  recommendations: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface CreateDepartmentReportRequest {
+  title: string;
+  summary: string;
+  recommendations?: string;
+}
+
+export interface HodDepartmentOverviewResponse {
+  departmentId: number;
+  departmentName: string;
+  termName: string;
+  teachersCount: number;
+  deptRegistersMarkedToday: number;
+  deptTotalClasses: number;
+  deptRegisterCompletionPct: number;
+  deptMarksSubmittedCount: number;
+  deptExerciseProgressPct: number;
+  teachers: HodTeacherProgressItem[];
+  pendingAssessments: HodAssessmentReviewItem[];
+  recentReports: DepartmentReportResponse[];
+}
+
+// ------------------------------------------------------------------ Student / Parent & Paynow (V13)
+
+export type PaynowMethod =
+  | 'ECOCASH'
+  | 'ONEMONEY'
+  | 'INNBUCKS'
+  | 'ZIMSWITCH'
+  | 'VISA_MASTERCARD';
+
+export interface CurrencyFeeSummary {
+  currency: 'USD' | 'ZiG' | string;
+  totalBilled: number;
+  totalPaid: number;
+  balanceDue: number;
+}
+
+export interface SubjectPerformanceItem {
+  subjectCode: string;
+  subjectName: string;
+  averagePct: number;
+  grade: string;
+}
+
+export interface PaymentReceiptItem {
+  reference: string;
+  receiptNumber: string | null;
+  currency: 'USD' | 'ZiG' | string;
+  amount: number;
+  paymentMethod: string;
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | string;
+  paynowReference: string | null;
+  timestamp: string | null;
+}
+
+export interface StudentOverviewResponse {
+  studentId: number | null;
+  admissionNumber: string;
+  studentFullName: string;
+  className: string;
+  termName: string;
+  termAveragePct: number;
+  attendancePct: number;
+  presentDays: number;
+  totalDays: number;
+  usdFees: CurrencyFeeSummary;
+  zigFees: CurrencyFeeSummary;
+  subjectMarks: SubjectPerformanceItem[];
+  recentReceipts: PaymentReceiptItem[];
+}
+
+export interface PaynowInitiateRequest {
+  studentFullName: string;
+  studentId: string;
+  className: string;
+  currency: 'USD' | 'ZiG';
+  amount: number;
+  phoneOrEmail: string;
+  method: PaynowMethod;
+}
+
+export interface PaynowInitiateResponse {
+  reference: string;
+  status: string;
+  currency: string;
+  amount: number;
+  method: string;
+  redirectUrl: string | null;
+  pollUrl: string | null;
+  sandboxMode: boolean;
+  instructions: string;
+}
+
+export interface PaynowStatusResponse {
+  reference: string;
+  status: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | string;
+  currency: string;
+  amount: number;
+  method: string;
+  studentFullName: string;
+  studentCode: string;
+  className: string;
+  paynowReference: string | null;
+  receiptNumber: string | null;
+  paidAt: string | null;
+  createdAt: string | null;
+}
+
+// ------------------------------------------------------------------ Teacher Marks Embedded AI
+
+export interface OcrMatchedRow {
+  enrollmentId: number | null;
+  extractedName: string;
+  matchedStudentName: string | null;
+  score: number | null;
+  absent: boolean;
+  matched: boolean;
+}
+
+export interface OcrScanResponse {
+  classId: number;
+  className: string;
+  totalExtracted: number;
+  matchedCount: number;
+  aiPowered: boolean;
+  message: string;
+  rows: OcrMatchedRow[];
+}
+
+export interface DraftCommentRequest {
+  studentId: number;
+  classId: number;
+  subjectId: number;
+  score?: number;
+  maxScore?: number;
+  exercisesLogged?: number;
+  exercisesTarget?: number;
+  attendancePct?: number;
+}
+
+export interface DraftCommentResponse {
+  studentName: string;
+  subjectName: string;
+  comment: string;
+  aiPowered: boolean;
+}
+
+export interface AnalyzeClassRequest {
+  classId: number;
+  subjectId: number;
+  assessmentName?: string;
+  maxScore?: number;
+  entries?: Array<{
+    studentName: string;
+    score?: number;
+    absent: boolean;
+  }>;
+}
+
+export interface AtRiskLearnerItem {
+  studentName: string;
+  scorePct: number;
+}
+
+export interface AnalyzeClassResponse {
+  className: string;
+  subjectName: string;
+  gradedCount: number;
+  passRatePct: number;
+  averagePct: number;
+  belowFiftyLearners: AtRiskLearnerItem[];
+  exercisesLoggedWeek: number;
+  exercisesTargetWeek: number;
+  exerciseGapNote: string;
+  summary: string;
+  aiPowered: boolean;
+}
+
+// ------------------------------------------------------------------ Accountant (V14)
+
+export interface CurrencyCollectionToday {
+  currency: 'USD' | 'ZiG' | string;
+  totalCollected: number;
+  paymentCount: number;
+}
+
+export interface RecentAccountantPaymentItem {
+  paymentId: number;
+  receiptId: number | null;
+  receiptNumber: string | null;
+  studentId: number;
+  admissionNumber: string;
+  studentFullName: string;
+  className: string;
+  currency: 'USD' | 'ZiG' | string;
+  amount: number;
+  paymentMethod: string;
+  reference: string | null;
+  timestamp: string | null;
+}
+
+export interface AccountantNotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  receiptNumber: string | null;
+  currency: string | null;
+  amount: number | null;
+  createdAt: string | null;
+}
+
+export interface AccountantOverviewResponse {
+  staffName: string;
+  termName: string;
+  usdToday: CurrencyCollectionToday;
+  zigToday: CurrencyCollectionToday;
+  clearedStudentsCount: number;
+  owingStudentsCount: number;
+  newPayments: RecentAccountantPaymentItem[];
+  notifications: AccountantNotificationItem[];
+}
+
+export interface StudentLedgerRow {
+  enrollmentId: number;
+  studentId: number;
+  admissionNumber: string;
+  studentFullName: string;
+  className: string;
+  guardianName: string | null;
+  guardianPhone: string | null;
+  usdBilled: number;
+  usdPaid: number;
+  usdDue: number;
+  zigBilled: number;
+  zigPaid: number;
+  zigDue: number;
+  isCleared: boolean;
+  lastReceiptId: number | null;
+  lastReceiptNumber: string | null;
+  lastPaymentMethod: string | null;
+  lastPaymentReference: string | null;
+  lastPaymentCurrency: string | null;
+  lastPaymentAmount: number | null;
+  lastPaymentDate: string | null;
+}
+
+export interface ManualPaymentRequest {
+  enrollmentId: number;
+  currency: 'USD' | 'ZiG';
+  amount: number;
+  paymentMethod: 'BANK_DEPOSIT' | 'ZIPIT' | 'ECOCASH' | 'POS_SWIPE';
+  bankName?: string;
+  reference?: string;
+  depositDate?: string;
+  notes?: string;
+}
+
+export interface ReceiptPopResponse {
+  receiptId: number;
+  receiptNumber: string;
+  schoolName: string;
+  termName: string;
+  studentFullName: string;
+  admissionNumber: string;
+  className: string;
+  currency: string;
+  amount: number;
+  paymentMethod: string;
+  bankName: string | null;
+  reference: string | null;
+  issuedByName: string;
+  issuedAt: string | null;
+  notes: string | null;
+}
+
+
+// ------------------------------------------------------------------ Multi-Tenant Super Admin & Support Issues (V16–V18)
+
+export type SchoolType = 'PRIMARY' | 'HIGH_SCHOOL';
+export type SchoolStatus = 'ACTIVE' | 'TRIAL' | 'INACTIVE';
+export type TicketPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
+export interface SupportRequestItem {
+  id: number;
+  schoolId?: number | null;
+  schoolName?: string | null;
+  userId: number | null;
+  requestType: 'PASSWORD_RESET' | 'SUPPORT_ISSUE' | string;
+  requesterIdentifier: string;
+  requesterName: string | null;
+  category: string;
+  priority?: TicketPriority | string;
+  subject: string;
+  description: string | null;
+  status: 'OPEN' | 'RESOLVED' | string;
+  resolutionNote: string | null;
+  temporaryPassword?: string | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  createdAt: string | null;
+}
+
+export interface AdminDashboardSummaryResponse {
+  adminName: string;
+  activeSchools: number;
+  trialSchools: number;
+  inactiveSchools: number;
+  totalSchools: number;
+  pendingPasswordResets: number;
+  openStaffIssues: number;
+  resolvedTickets: number;
+  totalActiveUsers: number;
+  totalUsers: number;
+  maintenanceMode: boolean;
+  maintenanceBanner: string | null;
+  recentOpenRequests: SupportRequestItem[];
+}
+
+export interface AdminOverviewResponse {
+  adminName: string;
+  activeSchools?: number;
+  totalSchools?: number;
+  openPasswordResets: number;
+  openSupportIssues: number;
+  resolvedTotal: number;
+  totalUsers: number;
+  activeUsers: number;
+  inactiveUsers: number;
+  recentOpenRequests: SupportRequestItem[];
+}
+
+export interface SchoolSummaryItem {
+  id: number;
+  name: string;
+  registrationNumber: string | null;
+  schoolType: SchoolType | string;
+  location: string | null;
+  status: SchoolStatus | string;
+  maxUsers: number | null;
+  headUserId: number | null;
+  headName: string | null;
+  headEmail: string | null;
+  headPhone: string | null;
+  headCount: number;
+  staffCount: number;
+  studentCount: number;
+  activeUsers: number;
+  totalUsers: number;
+  openTickets: number;
+  createdAt: string | null;
+}
+
+export interface RegisterSchoolRequest {
+  name: string;
+  registrationNumber: string;
+  schoolType: SchoolType;
+  location?: string;
+  status: 'ACTIVE' | 'TRIAL';
+  maxUsers?: number;
+  headFullName: string;
+  headEmail?: string;
+  headPhone: string;
+  headStaffId?: string;
+}
+
+export interface HeadActivationCredentials {
+  userId: number;
+  fullName: string;
+  username: string;
+  email: string;
+  phoneNumber: string | null;
+  staffId: string;
+  temporaryPassword: string;
+}
+
+export interface RegisterSchoolResponse {
+  school: SchoolSummaryItem;
+  headCredentials: HeadActivationCredentials;
+}
+
+export interface SchoolStaffMemberItem {
+  userId: number;
+  fullName: string;
+  username: string;
+  email: string;
+  phoneNumber: string | null;
+  staffId: string;
+  department: string;
+  roles: string[];
+  primaryRole: string;
+  active: boolean;
+}
+
+export interface SchoolStudentItem {
+  studentId: number;
+  admissionNumber: string;
+  fullName: string;
+  gender: string | null;
+  className: string;
+  status: string;
+  guardianPhone: string | null;
+}
+
+export interface SchoolDetailResponse {
+  school: SchoolSummaryItem;
+  staff: SchoolStaffMemberItem[];
+  students: SchoolStudentItem[];
+}
+
+export interface AdminCreateTicketRequest {
+  schoolId: number;
+  userId?: number;
+  requesterIdentifier?: string;
+  requesterName?: string;
+  requestType?: 'PASSWORD_RESET' | 'SUPPORT_ISSUE';
+  category?: string;
+  priority?: TicketPriority;
+  subject: string;
+  description?: string;
+}
+
+export interface AdminResolveRequest {
+  newPassword?: string;
+  resolutionNote?: string;
+}
+
+export interface PlatformStatusResponse {
+  apiStatus: string;
+  databaseStatus: string;
+  paynowConfigured: boolean;
+  geminiConfigured: boolean;
+  maintenanceMode: boolean;
+  maintenanceBanner: string | null;
+  activeSchools: number;
+  totalSchools: number;
+  serverTime: string;
+}
+
+export interface UpdatePlatformSettingsRequest {
+  maintenanceMode?: boolean;
+  maintenanceBanner?: string;
+}
+
+export interface ChangeAdminPasswordRequest {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface AdminUserItem {
+  id: number;
+  schoolId?: number | null;
+  schoolName?: string | null;
+  fullName: string;
+  username: string;
+  phoneNumber: string | null;
+  email: string;
+  roles: string[];
+  active: boolean;
+}
+
+export interface CreateSupportIssueRequest {
+  category?: string;
+  subject: string;
+  description?: string;
+}
+
+export interface ResolvePasswordResetRequest {
+  newPassword: string;
+  resolutionNote?: string;
+}
+
+export interface AdminUpdateUserRequest {
+  phoneNumber?: string;
+  active?: boolean;
+  role?: string;
+}
+
+
+// ------------------------------------------------------------------ Senior Master Upload & Unified Class Management (V17)
+
+export interface ParsedTimetableEntry {
+  classId: number | null;
+  className: string;
+  subjectId: number | null;
+  subjectName: string;
+  secondarySubjectId: number | null;
+  secondarySubjectName: string | null;
+  teacherId: number | null;
+  teacherName: string;
+  dayOfWeek: string;
+  periodNumber: number;
+  room: string | null;
+  matched: boolean;
+  warning: string | null;
+}
+
+export interface TimetableUploadPreviewResponse {
+  fileName: string;
+  parsedCount: number;
+  matchedCount: number;
+  warnings: string[];
+  entries: ParsedTimetableEntry[];
+}
+
+export interface PublishTimetableRequest {
+  replaceExisting: boolean;
+  entries: UpsertTimetableSlotRequest[];
+}
+
+export interface PublishTimetableResponse {
+  publishedCount: number;
+  skippedCount: number;
+  warnings: string[];
+}
+
+export interface ClassSubjectTeacherItem {
+  allocationId: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  teacherUserId: number;
+  teacherProfileId: number;
+  teacherName: string;
+}
+
+export interface ManagedClassItem {
+  id: number;
+  formLevel: number;
+  streamName: string;
+  displayName: string;
+  capacity: number;
+  active: boolean;
+  classTeacherId: number | null;
+  classTeacherName: string | null;
+  subjectTeachers: ClassSubjectTeacherItem[];
+  targetsCount: number;
+}
+
+export interface UpsertClassRequest {
+  formLevel: number;
+  streamName: string;
+  displayName?: string;
+  capacity?: number;
+  classTeacherId?: number | null;
+  active?: boolean;
+}
+
+export interface AssignSubjectTeacherRequest {
+  subjectId: number;
+  teacherUserId: number;
 }
