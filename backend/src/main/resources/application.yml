@@ -10,9 +10,9 @@ spring:
     password: ${DB_PASSWORD} 
     driver-class-name: org.postgresql.Driver
     hikari:
-      # Balanced pool size for 7 AM rush (200+ concurrent logins/registers over Supabase pooler)
-      maximum-pool-size: 10
-      minimum-idle: 3
+      # Modest pool size for Render rolling deploys over Supabase free-tier pooler
+      maximum-pool-size: 5
+      minimum-idle: 1
       connection-timeout: 20000
       keepalive-time: 30000
       max-lifetime: 600000
@@ -27,6 +27,8 @@ spring:
     enabled: true
     locations: classpath:db/migration
     baseline-on-migrate: true
+    validate-on-migrate: false
+    out-of-order: true
 
   servlet:
     multipart:
