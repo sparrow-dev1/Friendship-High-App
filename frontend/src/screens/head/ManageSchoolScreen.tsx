@@ -12,9 +12,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as DocumentPicker from 'expo-document-picker';
 import { academicsApi, headApi, seniorMasterApi, teacherHodApi } from '../../api/endpoints';
 import {
   DepartmentItem,
+  ExerciseTargetResponse,
   LateMarksFollowUpItem,
   ManagedClassItem,
   ManagedTermItem,
@@ -23,6 +25,7 @@ import {
   SubjectResponse,
   TeacherOptionItem,
   TimetableSlotResponse,
+  TimetableUploadPreviewResponse,
 } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { isHeadRole } from '../../auth/roleTabs';
@@ -96,7 +99,28 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
   const [slotRoom, setSlotRoom] = useState('');
   const [savingTimetable, setSavingTimetable] = useState(false);
 
-  // Targets state
+  // Add Subject modal state
+  const [subjectModalOpen, setSubjectModalOpen] = useState(false);
+  const [newSubjectName, setNewSubjectName] = useState('');
+  const [newSubjectCode, setNewSubjectCode] = useState('');
+  const [newSubjectDept, setNewSubjectDept] = useState('');
+  const [savingSubject, setSavingSubject] = useState(false);
+
+  // Timetable PDF Upload & Preview state
+  const [uploadingTimetablePdf, setUploadingTimetablePdf] = useState(false);
+  const [timetablePreview, setTimetablePreview] =
+    useState<TimetableUploadPreviewResponse | null>(null);
+  const [publishingTimetable, setPublishingTimetable] = useState(false);
+
+  // Exercise Mark Targets (Weekly / Monthly / Termly) + School Thresholds state
+  const [exTargetClassId, setExTargetClassId] = useState<number | null>(null);
+  const [exTargetSubjectId, setExTargetSubjectId] = useState<number | null>(null);
+  const [editingExTargetId, setEditingExTargetId] = useState<number | null>(null);
+  const [weeklyTargetInput, setWeeklyTargetInput] = useState('3');
+  const [monthlyTargetInput, setMonthlyTargetInput] = useState('12');
+  const [termlyTargetInput, setTermlyTargetInput] = useState('36');
+  const [savingExerciseTarget, setSavingExerciseTarget] = useState(false);
+
   const [targetClassId, setTargetClassId] = useState<number | null>(null);
   const [passTargetInput, setPassTargetInput] = useState('70');
   const [attTargetInput, setAttTargetInput] = useState('90');
@@ -111,6 +135,7 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
     teachers: TeacherOptionItem[];
     staff: StaffMemberResponse[];
     timetable: TimetableSlotResponse[];
+    exerciseTargets: ExerciseTargetResponse[];
     targets: SchoolTargetsOverviewResponse;
     lateMarks: LateMarksFollowUpItem[];
   }>(
@@ -123,6 +148,7 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
         teachers,
         staff,
         timetable,
+        exerciseTargets,
         targets,
         lateMarks,
       ] = await Promise.all([
@@ -133,6 +159,7 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
         seniorMasterApi.listTeachers(),
         headApi.listStaff(),
         seniorMasterApi.listTimetable(),
+        seniorMasterApi.listTargets(),
         headApi.getSchoolTargets(),
         headApi.getLateMarksFollowUps(),
       ]);
@@ -144,6 +171,7 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
         teachers,
         staff,
         timetable,
+        exerciseTargets,
         targets,
         lateMarks,
       };
@@ -155,6 +183,8 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
   const activeClassId = selectedClassId ?? data?.classes[0]?.id ?? null;
   const activeSubjectId = assignSubjectId ?? data?.subjects[0]?.id ?? null;
   const activeTeacherId = assignTeacherId ?? data?.teachers[0]?.userId ?? null;
+  const activeExClassId = exTargetClassId ?? data?.classes[0]?.id ?? null;
+  const activeExSubjectId = exTargetSubjectId ?? data?.subjects[0]?.id ?? null;
 
   const classTimetable = useMemo(() => {
     if (!activeClassId) return [];
@@ -330,6 +360,151 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
       setActionError(err instanceof Error ? err.message : 'Unable to save timetable slot.');
     } finally {
       setSavingTimetable(false);
+    }
+  };
+
+  const handleCreateSubject = async () => {
+    const trimmedName = newSubjectName.trim();
+    if (!trimmedName) {
+      setActionError('Enter a subject name (e.g. Mathematics, Biology).');
+      return;
+    }
+    const derivedCode =
+      newSubjectCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') ||
+      trimmedName
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '')
+        .slice(0, 6);
+    if (!derivedCode) {
+      setActionError('Enter a short subject code (e.g. MATH).');
+      return;
+    }
+    setSavingSubject(true);
+    setActionError(null);
+    try {
+      const created = await academicsApi.createSubject({
+        code: derivedCode,
+        name: trimmedName,
+        department: newSubjectDept.trim() || undefined,
+      });
+      setAssignSubjectId(created.id);
+      setExTargetSubjectId(created.id);
+      setNewSubjectName('');
+      setNewSubjectCode('');
+      setNewSubjectDept('');
+      setSubjectModalOpen(false);
+      setNotice(`Added subject ${created.name} (${created.code}).`);
+      await refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to create subject.');
+    } finally {
+      setSavingSubject(false);
+    }
+  };
+
+  const handleUploadTimetablePdf = async () => {
+    setActionError(null);
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: [
+          'application/pdf',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'image/*',
+        ],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const asset = picked.assets[0];
+      setUploadingTimetablePdf(true);
+      const preview = await seniorMasterApi.uploadTimetable({
+        uri: asset.uri,
+        name: asset.name || 'timetable.pdf',
+        type: asset.mimeType || 'application/pdf',
+      });
+      setTimetablePreview(preview);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to read and parse timetable PDF.'
+      );
+    } finally {
+      setUploadingTimetablePdf(false);
+    }
+  };
+
+  const handlePublishTimetablePdf = async () => {
+    if (!timetablePreview) return;
+    const validEntries = timetablePreview.entries.filter(
+      (e) => e.matched && e.classId && e.subjectId
+    );
+    if (validEntries.length === 0) {
+      setActionError('No matched class & subject slots found in the uploaded timetable.');
+      return;
+    }
+    setPublishingTimetable(true);
+    setActionError(null);
+    try {
+      const res = await seniorMasterApi.publishTimetable({
+        replaceExisting: true,
+        entries: validEntries.map((e) => ({
+          classId: e.classId as number,
+          subjectId: e.subjectId as number,
+          secondarySubjectId: e.secondarySubjectId ?? null,
+          teacherId: e.teacherId ?? undefined,
+          dayOfWeek: e.dayOfWeek,
+          periodNumber: e.periodNumber,
+          room: e.room ?? undefined,
+        })),
+      });
+      setNotice(
+        `Implemented ${res.publishedCount} timetable slot(s) from ${timetablePreview.fileName}${
+          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''
+        }.`
+      );
+      setTimetablePreview(null);
+      await refresh();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to implement parsed timetable.'
+      );
+    } finally {
+      setPublishingTimetable(false);
+    }
+  };
+
+  const handleSaveExerciseTarget = async () => {
+    if (!activeExClassId || !activeExSubjectId) {
+      setActionError('Select both a class and a subject for the exercise target.');
+      return;
+    }
+    const weekly = Number.parseInt(weeklyTargetInput.trim(), 10);
+    const monthly = Number.parseInt(monthlyTargetInput.trim(), 10);
+    const termly = Number.parseInt(termlyTargetInput.trim(), 10);
+    if (!Number.isFinite(weekly) || weekly <= 0) {
+      setActionError('Enter a valid positive weekly exercise target.');
+      return;
+    }
+    const payload = {
+      classId: activeExClassId,
+      subjectId: activeExSubjectId,
+      weeklyTarget: weekly,
+      monthlyTarget: Number.isFinite(monthly) && monthly >= weekly ? monthly : weekly * 4,
+      termlyTarget: Number.isFinite(termly) && termly >= weekly ? termly : weekly * 12,
+    };
+    setSavingExerciseTarget(true);
+    setActionError(null);
+    try {
+      const saved = editingExTargetId
+        ? await seniorMasterApi.updateTarget(editingExTargetId, payload)
+        : await seniorMasterApi.createTarget(payload);
+      setEditingExTargetId(null);
+      setNotice(
+        `Saved exercise marks target for ${saved.className} · ${saved.subjectName}: ${saved.weeklyTarget}/wk · ${saved.monthlyTarget}/mo · ${saved.termlyTarget}/term.`
+      );
+      await refresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save exercise target.');
+    } finally {
+      setSavingExerciseTarget(false);
     }
   };
 
@@ -695,9 +870,36 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
             {/* 4. ASSIGN CLASSES & TIMETABLES */}
             {section === 'TIMETABLES' ? (
               <View style={styles.stack}>
-                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-                  Assign Classes &amp; Weekly Timetable
-                </Text>
+                <View style={styles.rowBetween}>
+                  <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
+                    Assign Classes &amp; Weekly Timetable
+                  </Text>
+                  <Pressable
+                    disabled={uploadingTimetablePdf}
+                    onPress={() => void handleUploadTimetablePdf()}
+                    style={[
+                      styles.primarySmallBtn,
+                      {
+                        backgroundColor: colors.primaryButtonBg,
+                        opacity: uploadingTimetablePdf ? 0.65 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="document-attach-outline"
+                      size={15}
+                      color={colors.primaryButtonText}
+                    />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.primaryButtonText, fontWeight: '700' },
+                      ]}
+                    >
+                      {uploadingTimetablePdf ? 'Reading PDF...' : 'Upload Timetable PDF'}
+                    </Text>
+                  </Pressable>
+                </View>
 
                 {/* Class Selector */}
                 <ScrollView
@@ -742,7 +944,23 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
                     ASSIGN TEACHER / SUBJECT / TIMETABLE SLOT
                   </Text>
 
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Subject</Text>
+                  <View style={styles.rowBetween}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Subject</Text>
+                    <Pressable
+                      onPress={() => setSubjectModalOpen(true)}
+                      style={[styles.outlineSmallBtn, { borderColor: colors.primaryColor }]}
+                    >
+                      <Ionicons name="add" size={14} color={colors.primaryColor} />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: colors.primaryColor, fontWeight: '700' },
+                        ]}
+                      >
+                        Add Subject
+                      </Text>
+                    </Pressable>
+                  </View>
                   <ScrollView
                     horizontal
                     showsHorizontalScrollIndicator={false}
@@ -965,11 +1183,250 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
               </View>
             ) : null}
 
-            {/* 5. TARGETS */}
+            {/* 5. TARGETS (Exercise Marks Weekly/Monthly/Termly + School Thresholds) */}
             {section === 'TARGETS' ? (
               <View style={styles.stack}>
-                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-                  School &amp; Class Targets
+                <View>
+                  <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                    Exercise Marks Targets (Weekly / Monthly / Termly)
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Used to measure teacher exercise logging and student performance metrics.
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Class</Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.rowGap}
+                  >
+                    {data.classes.map((cls) => {
+                      const active = cls.id === activeExClassId;
+                      return (
+                        <Pressable
+                          key={cls.id}
+                          onPress={() => {
+                            setExTargetClassId(cls.id);
+                            setEditingExTargetId(null);
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                              borderColor: active ? colors.primaryButtonBg : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              { color: active ? colors.primaryButtonText : colors.textPrimary },
+                            ]}
+                          >
+                            {cls.displayName}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.rowBetween}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Subject</Text>
+                    <Pressable
+                      onPress={() => setSubjectModalOpen(true)}
+                      style={[styles.outlineSmallBtn, { borderColor: colors.primaryColor }]}
+                    >
+                      <Ionicons name="add" size={14} color={colors.primaryColor} />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: colors.primaryColor, fontWeight: '700' },
+                        ]}
+                      >
+                        Add Subject
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.rowGap}
+                  >
+                    {data.subjects.map((sub) => {
+                      const active = sub.id === activeExSubjectId;
+                      return (
+                        <Pressable
+                          key={sub.id}
+                          onPress={() => {
+                            setExTargetSubjectId(sub.id);
+                            setEditingExTargetId(null);
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                              borderColor: active ? colors.primaryButtonBg : colors.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              TYPOGRAPHY.caption,
+                              { color: active ? colors.primaryButtonText : colors.textPrimary },
+                            ]}
+                          >
+                            {sub.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <View style={styles.rowGap}>
+                    <View style={styles.flex}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Weekly
+                      </Text>
+                      <TextInput
+                        value={weeklyTargetInput}
+                        onChangeText={(text) => {
+                          setWeeklyTargetInput(text);
+                          const num = Number.parseInt(text, 10);
+                          if (Number.isFinite(num) && num > 0) {
+                            setMonthlyTargetInput(String(num * 4));
+                            setTermlyTargetInput(String(num * 12));
+                          }
+                        }}
+                        keyboardType="number-pad"
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: colors.inputBg,
+                            borderColor: colors.border,
+                            color: colors.textPrimary,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Monthly
+                      </Text>
+                      <TextInput
+                        value={monthlyTargetInput}
+                        onChangeText={setMonthlyTargetInput}
+                        keyboardType="number-pad"
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: colors.inputBg,
+                            borderColor: colors.border,
+                            color: colors.textPrimary,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        Termly
+                      </Text>
+                      <TextInput
+                        value={termlyTargetInput}
+                        onChangeText={setTermlyTargetInput}
+                        keyboardType="number-pad"
+                        style={[
+                          styles.input,
+                          {
+                            backgroundColor: colors.inputBg,
+                            borderColor: colors.border,
+                            color: colors.textPrimary,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+
+                  <Pressable
+                    disabled={savingExerciseTarget}
+                    onPress={() => void handleSaveExerciseTarget()}
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: colors.primaryButtonBg,
+                        opacity: savingExerciseTarget ? 0.65 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.primaryButtonText, fontWeight: '700' },
+                      ]}
+                    >
+                      {savingExerciseTarget
+                        ? 'Saving...'
+                        : editingExTargetId
+                          ? 'Update Exercise Target'
+                          : 'Save Exercise Target'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {/* Configured Exercise Targets List */}
+                <View
+                  style={[
+                    styles.card,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+                    CONFIGURED EXERCISE TARGETS ({data.exerciseTargets.length})
+                  </Text>
+                  {data.exerciseTargets.length === 0 ? (
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      No class/subject exercise targets set yet. Add one above to track performance.
+                    </Text>
+                  ) : (
+                    data.exerciseTargets.map((et) => (
+                      <Pressable
+                        key={et.id}
+                        onPress={() => {
+                          setEditingExTargetId(et.id);
+                          setExTargetClassId(et.classId);
+                          setExTargetSubjectId(et.subjectId);
+                          setWeeklyTargetInput(String(et.weeklyTarget));
+                          setMonthlyTargetInput(String(et.monthlyTarget));
+                          setTermlyTargetInput(String(et.termlyTarget));
+                        }}
+                        style={[
+                          styles.rowBetween,
+                          {
+                            paddingVertical: 6,
+                            borderBottomWidth: StyleSheet.hairlineWidth,
+                            borderBottomColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, flex: 1 }]}>
+                          {et.className} · {et.subjectName}
+                        </Text>
+                        <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                          {et.weeklyTarget}/wk · {et.monthlyTarget}/mo · {et.termlyTarget}/term
+                        </Text>
+                      </Pressable>
+                    ))
+                  )}
+                </View>
+
+                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, marginTop: 4 }]}>
+                  School &amp; Class Percentage Thresholds
                 </Text>
 
                 <View
@@ -1537,6 +1994,204 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
                 </Pressable>
               ))}
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add Subject Modal */}
+      <Modal
+        visible={subjectModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSubjectModalOpen(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setSubjectModalOpen(false)} />
+          <View style={[styles.modalCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Add New Subject
+            </Text>
+            <TextInput
+              value={newSubjectName}
+              onChangeText={(text) => {
+                setNewSubjectName(text);
+                if (!newSubjectCode.trim()) {
+                  setNewSubjectCode(
+                    text
+                      .toUpperCase()
+                      .replace(/[^A-Z0-9]/g, '')
+                      .slice(0, 6)
+                  );
+                }
+              }}
+              placeholder="Subject Name (e.g. Mathematics)"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <TextInput
+              value={newSubjectCode}
+              onChangeText={(text) =>
+                setNewSubjectCode(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12))
+              }
+              placeholder="Subject Code (e.g. MATH)"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <TextInput
+              value={newSubjectDept}
+              onChangeText={setNewSubjectDept}
+              placeholder="Department (optional, e.g. Sciences)"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <View style={styles.rowGap}>
+              <Pressable
+                onPress={() => setSubjectModalOpen(false)}
+                style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={savingSubject}
+                onPress={() => void handleCreateSubject()}
+                style={[styles.primaryBtn, styles.flex, { backgroundColor: colors.primaryButtonBg }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                  {savingSubject ? 'Saving...' : 'Add Subject'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Timetable PDF Upload Preview & Implement Modal */}
+      <Modal
+        visible={timetablePreview !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTimetablePreview(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setTimetablePreview(null)} />
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: colors.card, borderColor: colors.border, maxHeight: '82%' },
+            ]}
+          >
+            <View style={styles.rowBetween}>
+              <View style={styles.flex}>
+                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                  Timetable PDF Preview
+                </Text>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  {timetablePreview?.fileName} · {timetablePreview?.matchedCount ?? 0} of{' '}
+                  {timetablePreview?.parsedCount ?? 0} slots matched
+                </Text>
+              </View>
+              <Pressable onPress={() => setTimetablePreview(null)} hitSlop={8}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            {timetablePreview && timetablePreview.warnings.length > 0 ? (
+              <View
+                style={[
+                  styles.notice,
+                  { backgroundColor: colors.errorBg, borderColor: colors.error },
+                ]}
+              >
+                {timetablePreview.warnings.slice(0, 3).map((w, idx) => (
+                  <Text key={idx} style={[TYPOGRAPHY.caption, { color: colors.error }]}>
+                    • {w}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+
+            <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={{ gap: 6 }}>
+              {(timetablePreview?.entries ?? []).slice(0, 40).map((entry, idx) => (
+                <View
+                  key={idx}
+                  style={[
+                    styles.rowBetween,
+                    {
+                      padding: 8,
+                      borderRadius: RADII.sm,
+                      borderWidth: 1,
+                      borderColor: entry.matched ? colors.border : colors.error,
+                    },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {entry.className} · {entry.dayOfWeek.slice(0, 3)} P{entry.periodNumber} ·{' '}
+                      {entry.subjectName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      {entry.teacherName || 'Unassigned'}
+                      {entry.warning ? ` · ${entry.warning}` : ''}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.rowGap}>
+              <Pressable
+                onPress={() => setTimetablePreview(null)}
+                style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={publishingTimetable}
+                onPress={() => void handlePublishTimetablePdf()}
+                style={[
+                  styles.primaryBtn,
+                  styles.flex,
+                  {
+                    backgroundColor: colors.primaryButtonBg,
+                    opacity: publishingTimetable ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: colors.primaryButtonText, fontWeight: '700' },
+                  ]}
+                >
+                  {publishingTimetable ? 'Implementing...' : 'Implement Timetable'}
+                </Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>

@@ -10,21 +10,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { adminApi, authApi, headApi, supportApi } from '../api/endpoints';
-import {
-  AssignableLeadershipRole,
-  HeadSchoolProfileResponse,
-  PlatformStatusResponse,
-  StaffMemberResponse,
-  SupportRequestItem,
-} from '../api/types';
+import { adminApi, authApi, supportApi } from '../api/endpoints';
+import { PlatformStatusResponse, SupportRequestItem } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import {
-  formatRoleLabel,
-  isHeadOrDeputyRole,
-  isHeadRole,
-  isSuperAdminRole,
-} from '../auth/roleTabs';
+import { formatRoleLabel, isSuperAdminRole } from '../auth/roleTabs';
 import { SkeletonCard } from '../components/SkeletonCard';
 import { useTheme } from '../theme/ThemeContext';
 import {
@@ -44,26 +33,11 @@ import {
   savePlatformDefaults,
 } from '../utils/platformDefaults';
 
-const HEAD_LEADERSHIP_ROLES: { value: AssignableLeadershipRole; label: string }[] = [
-  { value: 'DEPUTY_HEAD', label: 'Deputy Head' },
-  { value: 'SENIOR_MASTER', label: 'Senior Teacher' },
-  { value: 'BURSAR', label: 'Bursar' },
-  { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
-];
-
-const DEPUTY_LEADERSHIP_ROLES: { value: AssignableLeadershipRole; label: string }[] = [
-  { value: 'SENIOR_MASTER', label: 'Senior Teacher' },
-  { value: 'BURSAR', label: 'Bursar' },
-  { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
-];
-
 const MIN_PASSWORD_LENGTH = 8;
 
 export function SettingsScreen() {
   const { colors, isDark, toggleMode } = useTheme();
   const { user, logout } = useAuth();
-  const isHead = isHeadRole(user?.primaryRole);
-  const isHeadOrDeputy = isHeadOrDeputyRole(user?.primaryRole);
   const isAdmin = isSuperAdminRole(user?.primaryRole);
 
   const appMeta = useMemo(() => getAppVersionMetadata(), []);
@@ -92,13 +66,6 @@ export function SettingsScreen() {
     text: string;
     isError: boolean;
   } | null>(null);
-
-  // Head & Deputy School Profile & Active Term state
-  const [schoolProfile, setSchoolProfile] = useState<HeadSchoolProfileResponse | null>(null);
-  const [editInitialsModal, setEditInitialsModal] = useState(false);
-  const [initialsInput, setInitialsInput] = useState('');
-  const [savingSchoolProfile, setSavingSchoolProfile] = useState(false);
-  const [schoolProfileNotice, setSchoolProfileNotice] = useState<string | null>(null);
 
   // Change Password state (collapsible + 8-char + confirm, available to all users)
   const [passwordExpanded, setPasswordExpanded] = useState(false);
@@ -168,22 +135,6 @@ export function SettingsScreen() {
       active = false;
     };
   }, [isAdmin, fetchPlatformHealth]);
-
-  useEffect(() => {
-    if (!isHeadOrDeputy) return;
-    let active = true;
-    headApi
-      .getSchoolProfile()
-      .then((res) => {
-        if (!active) return;
-        setSchoolProfile(res);
-        setInitialsInput(res.initials);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [isHeadOrDeputy]);
 
   const handleToggleMaintenance = async (next: boolean) => {
     setMaintenanceMode(next);
@@ -301,30 +252,6 @@ export function SettingsScreen() {
     }
   };
 
-  const handleSaveSchoolInitials = async () => {
-    if (!isHead) return;
-    const cleaned = initialsInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleaned.length < 2 || cleaned.length > 10) {
-      setSchoolProfileNotice('School initials must be 2–10 letters/digits (e.g. FHS).');
-      return;
-    }
-    setSavingSchoolProfile(true);
-    setSchoolProfileNotice(null);
-    try {
-      const updated = await headApi.updateSchoolProfile({ initials: cleaned });
-      setSchoolProfile(updated);
-      setInitialsInput(updated.initials);
-      setEditInitialsModal(false);
-      setSchoolProfileNotice(`Updated student ID prefix to ${updated.initials}.`);
-    } catch (err) {
-      setSchoolProfileNotice(
-        err instanceof Error ? err.message : 'Unable to update school initials.'
-      );
-    } finally {
-      setSavingSchoolProfile(false);
-    }
-  };
-
   // Inline live password validation errors while typing
   const trimmedNewPassword = newPassword.trim();
   const trimmedConfirmPassword = confirmPassword.trim();
@@ -434,60 +361,11 @@ export function SettingsScreen() {
     }
   };
 
-  const [roleModalVisible, setRoleModalVisible] = useState(false);
-  const [staffList, setStaffList] = useState<StaffMemberResponse[]>([]);
-  const [loadingStaff, setLoadingStaff] = useState(false);
-  const [selectedStaff, setSelectedStaff] = useState<StaffMemberResponse | null>(null);
-  const [assigningRole, setAssigningRole] = useState(false);
-  const [roleNotice, setRoleNotice] = useState<string | null>(null);
-  const [roleError, setRoleError] = useState<string | null>(null);
-
-  const openRoleModal = async () => {
-    setRoleModalVisible(true);
-    setSelectedStaff(null);
-    setRoleError(null);
-    setLoadingStaff(true);
-    try {
-      const list = await headApi.listStaff();
-      setStaffList(
-        list.filter((s) => {
-          if (s.username === user?.username) return false;
-          if (!isHead && (s.roles.includes('DEPUTY_HEAD') || s.roles.includes('DEPUTY'))) {
-            return false;
-          }
-          return true;
-        })
-      );
-    } catch (err) {
-      setRoleError(err instanceof Error ? err.message : 'Unable to load staff list.');
-    } finally {
-      setLoadingStaff(false);
-    }
-  };
-
-  const handleAssignRole = async (role: AssignableLeadershipRole) => {
-    if (!selectedStaff) return;
-    setAssigningRole(true);
-    setRoleError(null);
-    try {
-      const updated = await headApi.assignStaffRole(selectedStaff.id, role);
-      setStaffList((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      setSelectedStaff(updated);
-      setRoleNotice(`Assigned ${formatRoleLabel(role)} to ${updated.fullName}.`);
-      setRoleModalVisible(false);
-    } catch (err) {
-      setRoleError(err instanceof Error ? err.message : 'Unable to update staff role.');
-    } finally {
-      setAssigningRole(false);
-    }
-  };
-
   const defaultColorPreview = isValidHexColor(defaultColorInput)
     ? normalizeHexColor(defaultColorInput)
     : DEFAULT_PRIMARY_COLOR;
 
   const isApiHealthy = !healthError && (platformStatus?.apiStatus ?? 'UP') === 'UP';
-  const roleOptions = isHead ? HEAD_LEADERSHIP_ROLES : DEPUTY_LEADERSHIP_ROLES;
 
   return (
     <ScrollView
@@ -518,64 +396,6 @@ export function SettingsScreen() {
               : ''}
         </Text>
       </View>
-
-      {/* School Profile & Active Term (Head & Deputy) */}
-      {isHeadOrDeputy ? (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <View style={styles.rowBetween}>
-            <Text style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}>
-              SCHOOL PROFILE &amp; ACTIVE TERM
-            </Text>
-            {isHead && schoolProfile ? (
-              <Pressable
-                onPress={() => setEditInitialsModal(true)}
-                style={[
-                  styles.inlineActionBtn,
-                  { borderColor: colors.border, backgroundColor: colors.background },
-                ]}
-              >
-                <Ionicons name="create-outline" size={14} color={colors.textPrimary} />
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
-                  Edit Initials
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-
-          {schoolProfile ? (
-            <View style={{ gap: 4 }}>
-              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-                {schoolProfile.schoolName} ({schoolProfile.initials})
-              </Text>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                Student ID Prefix: {schoolProfile.initials} · Active Term:{' '}
-                {schoolProfile.activeTermName}
-              </Text>
-              {schoolProfile.activeTermStartDate && schoolProfile.activeTermEndDate ? (
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  Term Dates: {schoolProfile.activeTermStartDate} →{' '}
-                  {schoolProfile.activeTermEndDate}
-                  {schoolProfile.activeTermLocked ? ' (Locked)' : ''}
-                </Text>
-              ) : null}
-            </View>
-          ) : (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              {user?.schoolName ?? 'School'} · Loading active term details...
-            </Text>
-          )}
-          {schoolProfileNotice ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>
-              {schoolProfileNotice}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
 
       {/* SUPER ADMIN PLATFORM CONTROLS */}
       {isAdmin ? (
@@ -1122,33 +942,6 @@ export function SettingsScreen() {
         />
       </View>
 
-      {/* Assign Leadership Roles (HEAD & DEPUTY; DEPUTY role assignment restricted to HEAD) */}
-      {isHeadOrDeputy ? (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Pressable onPress={() => void openRoleModal()} style={styles.rowBetween}>
-            <View style={styles.flex}>
-              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-                Assign Leadership Roles
-              </Text>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                {isHead
-                  ? 'Assign Deputy Head, Senior Teacher, Bursar, or Accounts Clerk'
-                  : 'Assign Senior Teacher, Bursar, or Accounts Clerk'}
-              </Text>
-            </View>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab }]}>Manage →</Text>
-          </Pressable>
-          {roleNotice ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>{roleNotice}</Text>
-          ) : null}
-        </View>
-      ) : null}
-
       {/* Report an Issue to System Admin (for all non-Admin staff) */}
       {!isAdmin ? (
         <View
@@ -1204,66 +997,6 @@ export function SettingsScreen() {
       >
         <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.error }]}>Sign Out</Text>
       </Pressable>
-
-      {/* Edit School Initials Modal (HEAD only) */}
-      <Modal
-        visible={editInitialsModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditInitialsModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditInitialsModal(false)} />
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-              Edit School Initials
-            </Text>
-            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              Used as the prefix for auto-generated Student IDs (e.g. FHS).
-            </Text>
-            <TextInput
-              value={initialsInput}
-              onChangeText={(text) =>
-                setInitialsInput(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
-              }
-              placeholder="FHS"
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
-              maxLength={10}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
-            <View style={styles.buttonRow}>
-              <Pressable
-                onPress={() => setEditInitialsModal(false)}
-                style={[styles.secondaryButton, { borderColor: colors.border }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={savingSchoolProfile}
-                onPress={() => void handleSaveSchoolInitials()}
-                style={[styles.primaryButton, { backgroundColor: colors.primaryButtonBg }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
-                  {savingSchoolProfile ? 'Saving...' : 'Save Initials'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* Report Issue to Admin Modal */}
       <Modal
@@ -1412,109 +1145,6 @@ export function SettingsScreen() {
         </View>
       </Modal>
 
-      {/* Assign Leadership Roles Modal */}
-      <Modal
-        visible={roleModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRoleModalVisible(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setRoleModalVisible(false)}
-          />
-          <View
-            style={[
-              styles.modalSheet,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <View style={styles.rowBetween}>
-              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
-                Assign Leadership Role
-              </Text>
-              <Pressable
-                onPress={() => setRoleModalVisible(false)}
-                style={[styles.secondaryButton, { borderColor: colors.border }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Close</Text>
-              </Pressable>
-            </View>
-
-            {roleError ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{roleError}</Text>
-            ) : null}
-
-            {loadingStaff ? (
-              <SkeletonCard height={90} />
-            ) : staffList.length === 0 ? (
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                No other staff accounts found.
-              </Text>
-            ) : (
-              <>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  1. Pick a staff member
-                </Text>
-                <ScrollView style={styles.staffList} contentContainerStyle={styles.staffListContent}>
-                  {staffList.map((member) => {
-                    const active = selectedStaff?.id === member.id;
-                    return (
-                      <Pressable
-                        key={member.id}
-                        onPress={() => setSelectedStaff(member)}
-                        style={[
-                          styles.staffRow,
-                          {
-                            backgroundColor: active ? colors.pillBg : colors.background,
-                            borderColor: active ? colors.activeTab : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
-                          {member.fullName}
-                        </Text>
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                          @{member.username} · {member.roles.join(', ') || 'No role'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
-                {selectedStaff ? (
-                  <View style={styles.rolePickerSection}>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      2. Assign role to {selectedStaff.fullName}
-                    </Text>
-                    <View style={styles.roleChipsRow}>
-                      {roleOptions.map((item) => (
-                        <Pressable
-                          key={item.value}
-                          disabled={assigningRole}
-                          onPress={() => void handleAssignRole(item.value)}
-                          style={[
-                            styles.primaryButton,
-                            {
-                              backgroundColor: colors.primaryButtonBg,
-                              opacity: assigningRole ? 0.6 : 1,
-                            },
-                          ]}
-                        >
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
-                            {item.label}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                  </View>
-                ) : null}
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
     </ScrollView>
   );
 }

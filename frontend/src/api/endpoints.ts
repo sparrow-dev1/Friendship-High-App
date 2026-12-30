@@ -222,6 +222,18 @@ export const academicsApi = {
     return res.data ?? [];
   },
 
+  async createSubject(request: {
+    code: string;
+    name: string;
+    department?: string;
+  }): Promise<SubjectResponse> {
+    const res = await apiRequest<SubjectResponse>('/academics/subjects', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to create subject');
+  },
+
   async getEnrollments(termId?: number, classId?: number): Promise<EnrollmentResponse[]> {
     const res = await apiRequest<EnrollmentResponse[]>('/enrollments', {
       query: { termId, classId },
