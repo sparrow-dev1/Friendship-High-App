@@ -13,9 +13,13 @@ import com.friendshiphigh.academics.TermRepository;
 import com.friendshiphigh.attendance.AttendanceRecord;
 import com.friendshiphigh.attendance.AttendanceRecordRepository;
 import com.friendshiphigh.attendance.AttendanceStatus;
+import com.friendshiphigh.attendance.StaffAttendanceCheckin;
+import com.friendshiphigh.attendance.StaffAttendanceCheckinRepository;
 import com.friendshiphigh.audit.AuditService;
 import com.friendshiphigh.common.BadRequestException;
 import com.friendshiphigh.common.ResourceNotFoundException;
+import com.friendshiphigh.schools.School;
+import com.friendshiphigh.schools.SchoolRepository;
 import com.friendshiphigh.marks.Assessment;
 import com.friendshiphigh.marks.AssessmentRepository;
 import com.friendshiphigh.marks.AssessmentStatus;
@@ -45,6 +49,8 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.StudentExerciseCommentItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.StudentMarkEntryItem;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInRequest;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherClassSummary;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherLessonItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherTodayResponse;
@@ -106,9 +112,155 @@ public class TeacherHodService {
     private final TimetableSlotRepository timetableSlotRepository;
     private final ExerciseTargetRepository exerciseTargetRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
+    private final StaffAttendanceCheckinRepository staffAttendanceCheckinRepository;
+    private final SchoolRepository schoolRepository;
     private final AssessmentRepository assessmentRepository;
     private final StudentMarkRepository studentMarkRepository;
     private final AuditService auditService;
+
+    // ------------------------------------------------------------------ Teacher Geofenced GPS Attendance Check-In
+
+    @Transactional(readOnly = true)
+    public TeacherCheckInResponse getTodayCheckInStatus(Long userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
+        School school = user.getSchoolId() != null
+                ? schoolRepository.findById(user.getSchoolId()).orElse(null)
+                : null;
+
+        int radius = (school != null && school.getGeofenceRadiusMeters() != null && school.getGeofenceRadiusMeters() > 0)
+                ? school.getGeofenceRadiusMeters()
+                : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+        boolean configured = school != null && school.getLatitude() != null && school.getLongitude() != null;
+
+        LocalDate today = LocalDate.now(HARARE_ZONE);
+        Optional<StaffAttendanceCheckin> existing = staffAttendanceCheckinRepository
+                .findByUserIdAndCheckinDate(userId, today);
+
+        if (existing.isPresent()) {
+            StaffAttendanceCheckin c = existing.get();
+            return new TeacherCheckInResponse(
+                    true,
+                    c.getCheckinDate(),
+                    c.getCheckedInAt(),
+                    c.getDistanceMeters(),
+                    radius,
+                    configured,
+                    school != null ? school.getLatitude() : null,
+                    school != null ? school.getLongitude() : null,
+                    configured ? null : "School GPS coordinates are not set yet by the System Administrator.",
+                    "Checked in for today."
+            );
+        }
+
+        return new TeacherCheckInResponse(
+                false,
+                today,
+                null,
+                null,
+                radius,
+                configured,
+                school != null ? school.getLatitude() : null,
+                school != null ? school.getLongitude() : null,
+                configured ? null : "School GPS coordinates are not set yet by the System Administrator.",
+                "Not checked in yet today."
+        );
+    }
+
+    @Transactional
+    public TeacherCheckInResponse checkInWithGps(Long userId, TeacherCheckInRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + userId));
+        if (user.getSchoolId() == null) {
+            throw new BadRequestException("Only school staff members can record campus attendance check-ins.");
+        }
+
+        School school = schoolRepository.findById(user.getSchoolId())
+                .orElseThrow(() -> new ResourceNotFoundException("School not found: " + user.getSchoolId()));
+
+        int radius = (school.getGeofenceRadiusMeters() != null && school.getGeofenceRadiusMeters() > 0)
+                ? school.getGeofenceRadiusMeters()
+                : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+
+        boolean configured = school.getLatitude() != null && school.getLongitude() != null;
+        Integer distanceMeters = null;
+        String warning = null;
+
+        if (configured) {
+            int computed = haversineDistanceMeters(
+                    request.latitude(),
+                    request.longitude(),
+                    school.getLatitude(),
+                    school.getLongitude()
+            );
+            distanceMeters = computed;
+            if (computed > radius) {
+                throw new BadRequestException(
+                        "You are outside your school's attendance zone (" + computed + "m away; max " + radius + "m)."
+                );
+            }
+        } else {
+            warning = "School GPS coordinates have not been configured yet; check-in recorded without geofence restriction.";
+        }
+
+        LocalDate today = LocalDate.now(HARARE_ZONE);
+        StaffAttendanceCheckin checkin = staffAttendanceCheckinRepository
+                .findByUserIdAndCheckinDate(userId, today)
+                .orElseGet(() -> StaffAttendanceCheckin.builder()
+                        .schoolId(school.getId())
+                        .user(user)
+                        .checkinDate(today)
+                        .build());
+
+        checkin.setLatitude(request.latitude());
+        checkin.setLongitude(request.longitude());
+        checkin.setDistanceMeters(distanceMeters);
+        checkin.setMethod(configured ? "GPS_GEOFENCE" : "GPS_UNCONFIGURED");
+        if (checkin.getCheckedInAt() == null) {
+            checkin.setCheckedInAt(OffsetDateTime.now(HARARE_ZONE));
+        }
+
+        StaffAttendanceCheckin saved = staffAttendanceCheckinRepository.save(checkin);
+
+        Map<String, Object> audit = new LinkedHashMap<>();
+        audit.put("checkinDate", today.toString());
+        audit.put("latitude", request.latitude());
+        audit.put("longitude", request.longitude());
+        if (distanceMeters != null) audit.put("distanceMeters", distanceMeters);
+        audit.put("geofenceRadiusMeters", radius);
+        audit.put("geofenceConfigured", configured);
+        auditService.log("STAFF_GPS_CHECKIN", "staff_attendance_checkins", saved.getId().toString(), audit);
+
+        String msg = configured
+                ? "Attendance check-in verified (" + distanceMeters + "m from school; within " + radius + "m zone)."
+                : "Attendance check-in recorded (school GPS geofence not yet configured).";
+
+        return new TeacherCheckInResponse(
+                true,
+                saved.getCheckinDate(),
+                saved.getCheckedInAt(),
+                saved.getDistanceMeters(),
+                radius,
+                configured,
+                school.getLatitude(),
+                school.getLongitude(),
+                warning,
+                msg
+        );
+    }
+
+    public static int haversineDistanceMeters(double lat1, double lon1, double lat2, double lon2) {
+        final double earthRadiusMeters = 6_371_000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0)
+                + Math.cos(Math.toRadians(lat1))
+                * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLon / 2.0)
+                * Math.sin(dLon / 2.0);
+        double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+        return (int) Math.round(earthRadiusMeters * c);
+    }
 
     // ------------------------------------------------------------------ Leadership: Departments & H.O.D. Assignment
 

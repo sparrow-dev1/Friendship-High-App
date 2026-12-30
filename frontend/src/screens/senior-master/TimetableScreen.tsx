@@ -270,8 +270,8 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
     }
   };
 
-  const breakBg = isDark ? '#261818' : '#FEF2F2';
-  const breakText = isDark ? '#FCA5A5' : '#DC2626';
+  const breakBg = colors.primaryTintBg;
+  const breakText = colors.primaryColor;
   const headerCellBg = isDark ? '#1F1F1F' : '#F3F4F6';
   const cellBg = isDark ? '#141414' : '#FFFFFF';
   const parallelCellBg = isDark ? '#1E1B16' : '#FFF7ED';

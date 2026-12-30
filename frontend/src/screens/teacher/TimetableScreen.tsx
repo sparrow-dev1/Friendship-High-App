@@ -70,12 +70,12 @@ export function TeacherTimetableScreen() {
     return map;
   }, [data]);
 
-  const breakBg = isDark ? '#261818' : '#FEF2F2';
-  const breakText = isDark ? '#FCA5A5' : '#DC2626';
+  const breakBg = colors.primaryTintBg;
+  const breakText = colors.primaryColor;
   const headerCellBg = isDark ? '#1F1F1F' : '#F3F4F6';
   const cellBg = isDark ? '#141414' : '#FFFFFF';
   const todayHighlightBg = isDark ? '#142B1D' : '#DCFCE7';
-  const currentHighlightBg = '#DC2626';
+  const currentHighlightBg = colors.primaryButtonBg;
 
   const renderCell = (dayKey: string, periodNum: number) => {
     const lesson = slotMap.get(`${dayKey}:${periodNum}`);
@@ -97,7 +97,7 @@ export function TeacherTimetableScreen() {
                   ? todayHighlightBg
                   : cellBg
                 : colors.card,
-            borderColor: isCurrentPeriod ? '#DC2626' : colors.border,
+            borderColor: isCurrentPeriod ? colors.primaryColor : colors.border,
             opacity: pressed ? 0.75 : 1,
           },
         ]}
@@ -107,7 +107,7 @@ export function TeacherTimetableScreen() {
             <Text
               style={[
                 styles.cellCode,
-                { color: isCurrentPeriod ? '#FFFFFF' : colors.textPrimary },
+                { color: isCurrentPeriod ? colors.primaryButtonText : colors.textPrimary },
               ]}
               numberOfLines={1}
             >
@@ -240,7 +240,7 @@ export function TeacherTimetableScreen() {
                         style={[
                           styles.dayCell,
                           {
-                            backgroundColor: isToday ? '#DC2626' : headerCellBg,
+                            backgroundColor: isToday ? colors.primaryButtonBg : headerCellBg,
                             borderColor: colors.border,
                           },
                         ]}
@@ -248,7 +248,7 @@ export function TeacherTimetableScreen() {
                         <Text
                           style={[
                             styles.dayText,
-                            { color: isToday ? '#FFFFFF' : colors.textPrimary },
+                            { color: isToday ? colors.primaryButtonText : colors.textPrimary },
                           ]}
                         >
                           {day.short}

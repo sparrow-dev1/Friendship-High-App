@@ -823,7 +823,7 @@ export function TeacherMarksScreen({
                         },
                       ]}
                     >
-                      <Ionicons name="scan-outline" size={14} color="#DC2626" />
+                      <Ionicons name="scan-outline" size={14} color={colors.primaryColor} />
                       <Text style={[styles.aiActionText, { color: colors.textPrimary }]}>
                         {scanningOcr ? 'Scanning...' : 'Scan Sheet'}
                       </Text>
@@ -853,10 +853,10 @@ export function TeacherMarksScreen({
                 <View
                   style={[
                     styles.ocrBanner,
-                    { backgroundColor: colors.card, borderColor: '#DC2626' },
+                    { backgroundColor: colors.card, borderColor: colors.primaryColor },
                   ]}
                 >
-                  <Ionicons name="sparkles" size={15} color="#DC2626" />
+                  <Ionicons name="sparkles" size={15} color={colors.primaryColor} />
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, flex: 1 }]}>
                     {ocrReviewBanner}
                   </Text>
@@ -968,10 +968,10 @@ export function TeacherMarksScreen({
                           ]}
                         >
                           {draftingEnrollmentId === s.enrollmentId ? (
-                            <ActivityIndicator size="small" color="#DC2626" />
+                            <ActivityIndicator size="small" color={colors.primaryColor} />
                           ) : (
                             <>
-                              <Ionicons name="sparkles-outline" size={14} color="#DC2626" />
+                              <Ionicons name="sparkles-outline" size={14} color={colors.primaryColor} />
                               <Text style={[styles.sparkText, { color: colors.textPrimary }]}>
                                 Draft
                               </Text>

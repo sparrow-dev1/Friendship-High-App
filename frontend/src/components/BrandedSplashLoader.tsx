@@ -93,7 +93,7 @@ export function BrandedSplashLoader() {
             style={[
               styles.progressFill,
               {
-                backgroundColor: '#DC2626',
+                backgroundColor: colors.primaryColor,
                 opacity: pulseAnim,
               },
             ]}

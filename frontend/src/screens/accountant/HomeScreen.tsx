@@ -105,7 +105,9 @@ export function AccountantHomeScreen({
             style={[styles.bellBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
-            {(data?.notifications.length ?? 0) > 0 ? <View style={styles.bellDot} /> : null}
+            {(data?.notifications.length ?? 0) > 0 ? (
+              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
+            ) : null}
           </Pressable>
         </View>
 

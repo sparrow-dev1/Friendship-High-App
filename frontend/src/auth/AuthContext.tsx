@@ -4,8 +4,10 @@ import { authApi } from '../api/endpoints';
 import { LoginResponse } from '../api/types';
 import { loadApiBaseUrl } from '../config';
 import { clearApiCache } from '../hooks/useApi';
+import { useTheme } from '../theme/ThemeContext';
+import { DEFAULT_PRIMARY_COLOR } from '../theme/tokens';
 import { deleteStoredItem, getStoredItem, setStoredItem } from '../utils/storage';
-import { AppRole, resolvePrimaryRole } from './roleTabs';
+import { AppRole, isSuperAdminRole, resolvePrimaryRole } from './roleTabs';
 
 const TOKEN_KEY = 'fhs_auth_token';
 const USER_KEY = 'fhs_auth_user';
@@ -17,6 +19,10 @@ export interface AuthUser {
   primaryRole: AppRole;
   schoolId?: number | null;
   schoolName?: string | null;
+  schoolPrimaryColor?: string | null;
+  schoolLatitude?: number | null;
+  schoolLongitude?: number | null;
+  geofenceRadiusMeters?: number | null;
 }
 
 interface AuthContextValue {
@@ -31,17 +37,25 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function toAuthUser(response: LoginResponse): AuthUser {
   const roles = Array.isArray(response.roles) ? response.roles : [];
+  const primaryRole = resolvePrimaryRole(roles);
   return {
     username: response.username,
     fullName: response.fullName || response.username,
     roles,
-    primaryRole: resolvePrimaryRole(roles),
+    primaryRole,
     schoolId: response.schoolId ?? null,
     schoolName: response.schoolName ?? null,
+    schoolPrimaryColor: isSuperAdminRole(primaryRole)
+      ? DEFAULT_PRIMARY_COLOR
+      : response.schoolPrimaryColor ?? DEFAULT_PRIMARY_COLOR,
+    schoolLatitude: response.schoolLatitude ?? null,
+    schoolLongitude: response.schoolLongitude ?? null,
+    geofenceRadiusMeters: response.geofenceRadiusMeters ?? 150,
   };
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { setPrimaryColor, resetPrimaryColor } = useTheme();
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isRestoring, setIsRestoring] = useState<boolean>(true);
@@ -51,8 +65,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setApiAuthToken(null);
     setToken(null);
     setUser(null);
+    resetPrimaryColor();
     await Promise.all([deleteStoredItem(TOKEN_KEY), deleteStoredItem(USER_KEY)]);
-  }, []);
+  }, [resetPrimaryColor]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -78,12 +93,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (savedToken && savedUserRaw) {
           const parsed = JSON.parse(savedUserRaw) as AuthUser;
+          const resolvedRole = resolvePrimaryRole(parsed.roles ?? []);
+          const restoredUser: AuthUser = {
+            ...parsed,
+            primaryRole: resolvedRole,
+          };
           setApiAuthToken(savedToken);
           setToken(savedToken);
-          setUser({
-            ...parsed,
-            primaryRole: resolvePrimaryRole(parsed.roles ?? []),
-          });
+          setUser(restoredUser);
+
+          if (isSuperAdminRole(resolvedRole)) {
+            resetPrimaryColor();
+          } else {
+            setPrimaryColor(restoredUser.schoolPrimaryColor ?? DEFAULT_PRIMARY_COLOR);
+          }
+
+          // Background sync with /auth/me to pick up any updated school theme color or geofence
+          authApi
+            .me()
+            .then((profile) => {
+              if (!active) return;
+              const nextRole = resolvePrimaryRole(profile.roles ?? []);
+              const syncedUser: AuthUser = {
+                ...restoredUser,
+                fullName: profile.fullName || restoredUser.fullName,
+                roles: profile.roles ?? restoredUser.roles,
+                primaryRole: nextRole,
+                schoolId: profile.schoolId ?? restoredUser.schoolId ?? null,
+                schoolName: profile.schoolName ?? restoredUser.schoolName ?? null,
+                schoolPrimaryColor: isSuperAdminRole(nextRole)
+                  ? DEFAULT_PRIMARY_COLOR
+                  : profile.schoolPrimaryColor ?? restoredUser.schoolPrimaryColor ?? DEFAULT_PRIMARY_COLOR,
+                schoolLatitude: profile.schoolLatitude ?? restoredUser.schoolLatitude ?? null,
+                schoolLongitude: profile.schoolLongitude ?? restoredUser.schoolLongitude ?? null,
+                geofenceRadiusMeters:
+                  profile.geofenceRadiusMeters ?? restoredUser.geofenceRadiusMeters ?? 150,
+              };
+              setUser(syncedUser);
+              void setStoredItem(USER_KEY, JSON.stringify(syncedUser));
+              if (isSuperAdminRole(nextRole)) {
+                resetPrimaryColor();
+              } else {
+                setPrimaryColor(syncedUser.schoolPrimaryColor ?? DEFAULT_PRIMARY_COLOR);
+              }
+            })
+            .catch(() => {
+              // Non-blocking if offline during cold boot
+            });
+        } else {
+          resetPrimaryColor();
         }
       } catch {
         if (active) {
@@ -100,22 +158,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [clearSession]);
+  }, [clearSession, resetPrimaryColor, setPrimaryColor]);
 
-  const login = useCallback(async (username: string, password: string) => {
-    clearApiCache();
-    const response = await authApi.login({ username: username.trim(), password });
-    const nextUser = toAuthUser(response);
+  const login = useCallback(
+    async (username: string, password: string) => {
+      clearApiCache();
+      const response = await authApi.login({ username: username.trim(), password });
+      const nextUser = toAuthUser(response);
 
-    setApiAuthToken(response.token);
-    setToken(response.token);
-    setUser(nextUser);
+      setApiAuthToken(response.token);
+      setToken(response.token);
+      setUser(nextUser);
 
-    await Promise.all([
-      setStoredItem(TOKEN_KEY, response.token),
-      setStoredItem(USER_KEY, JSON.stringify(nextUser)),
-    ]);
-  }, []);
+      if (isSuperAdminRole(nextUser.primaryRole)) {
+        resetPrimaryColor();
+      } else {
+        setPrimaryColor(nextUser.schoolPrimaryColor ?? DEFAULT_PRIMARY_COLOR);
+      }
+
+      await Promise.all([
+        setStoredItem(TOKEN_KEY, response.token),
+        setStoredItem(USER_KEY, JSON.stringify(nextUser)),
+      ]);
+    },
+    [resetPrimaryColor, setPrimaryColor]
+  );
 
   const logout = useCallback(async () => {
     await clearSession();

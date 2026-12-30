@@ -12,10 +12,19 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { adminApi } from '../../api/endpoints';
 import { RegisterSchoolResponse, SchoolType } from '../../api/types';
 import { useTheme } from '../../theme/ThemeContext';
-import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
+import {
+  DEFAULT_PRIMARY_COLOR,
+  isValidHexColor,
+  normalizeHexColor,
+  RADII,
+  SCHOOL_THEME_PRESETS,
+  SPACING,
+  TYPOGRAPHY,
+} from '../../theme/tokens';
 
 interface RegisterSchoolModalProps {
   visible: boolean;
@@ -50,6 +59,16 @@ export function RegisterSchoolModal({
   const [location, setLocation] = useState('');
   const [initialStatus, setInitialStatus] = useState<'ACTIVE' | 'TRIAL'>('ACTIVE');
 
+  // Location & Geofence
+  const [latitudeInput, setLatitudeInput] = useState('');
+  const [longitudeInput, setLongitudeInput] = useState('');
+  const [radiusInput, setRadiusInput] = useState('150');
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
+
+  // School Theme Color
+  const [primaryColorInput, setPrimaryColorInput] = useState(DEFAULT_PRIMARY_COLOR);
+
   // Head Details
   const [headFullName, setHeadFullName] = useState('');
   const [headEmail, setHeadEmail] = useState('');
@@ -61,12 +80,21 @@ export function RegisterSchoolModal({
   const [createdResult, setCreatedResult] = useState<RegisterSchoolResponse | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
+  const previewColor = isValidHexColor(primaryColorInput)
+    ? normalizeHexColor(primaryColorInput)
+    : DEFAULT_PRIMARY_COLOR;
+
   const resetForm = () => {
     setName('');
     setRegistrationNumber('');
     setSchoolType('HIGH_SCHOOL');
     setLocation('');
     setInitialStatus('ACTIVE');
+    setLatitudeInput('');
+    setLongitudeInput('');
+    setRadiusInput('150');
+    setGpsFeedback(null);
+    setPrimaryColorInput(DEFAULT_PRIMARY_COLOR);
     setHeadFullName('');
     setHeadEmail('');
     setHeadPhone('');
@@ -79,6 +107,35 @@ export function RegisterSchoolModal({
   const handleClose = () => {
     resetForm();
     onClose();
+  };
+
+  const handleCaptureCurrentGps = async () => {
+    setError(null);
+    setGpsFeedback(null);
+    setLocatingGps(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (!perm.granted) {
+        setError('Location permission denied. Enter latitude and longitude manually.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      setLatitudeInput(pos.coords.latitude.toFixed(6));
+      setLongitudeInput(pos.coords.longitude.toFixed(6));
+      setGpsFeedback(
+        `Captured GPS: ${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)}`
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to fetch current GPS location. Enter coordinates manually.'
+      );
+    } finally {
+      setLocatingGps(false);
+    }
   };
 
   const handleSubmit = async () => {
@@ -99,6 +156,42 @@ export function RegisterSchoolModal({
       return;
     }
 
+    const latRaw = latitudeInput.trim();
+    const lngRaw = longitudeInput.trim();
+    let parsedLat: number | undefined;
+    let parsedLng: number | undefined;
+
+    if (latRaw.length > 0 || lngRaw.length > 0) {
+      if (latRaw.length === 0 || lngRaw.length === 0) {
+        setError('Enter both Latitude and Longitude, or leave both blank.');
+        return;
+      }
+      parsedLat = Number(latRaw);
+      parsedLng = Number(lngRaw);
+      if (
+        !Number.isFinite(parsedLat) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        !Number.isFinite(parsedLng) ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
+        setError('Enter valid GPS coordinates (Latitude -90..90, Longitude -180..180).');
+        return;
+      }
+    }
+
+    const parsedRadius = Number(radiusInput.trim() || '150');
+    if (!Number.isFinite(parsedRadius) || parsedRadius < 10 || parsedRadius > 10000) {
+      setError('Attendance geofence radius must be between 10 and 10,000 meters.');
+      return;
+    }
+
+    if (!isValidHexColor(primaryColorInput)) {
+      setError('Enter a valid 6-digit hex theme color (e.g. #1D4ED8).');
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -107,6 +200,10 @@ export function RegisterSchoolModal({
         registrationNumber: registrationNumber.trim(),
         schoolType,
         location: location.trim() || undefined,
+        latitude: parsedLat,
+        longitude: parsedLng,
+        geofenceRadiusMeters: Math.round(parsedRadius),
+        primaryColor: normalizeHexColor(primaryColorInput),
         status: initialStatus,
         headFullName: headFullName.trim(),
         headEmail: headEmail.trim() || undefined,
@@ -204,6 +301,11 @@ export function RegisterSchoolModal({
                   colors={colors}
                 />
                 <CredRow
+                  label="Theme & Geofence"
+                  value={`${createdResult.school.primaryColor ?? DEFAULT_PRIMARY_COLOR} · ${createdResult.school.geofenceRadiusMeters ?? 150}m radius`}
+                  colors={colors}
+                />
+                <CredRow
                   label="Head Name"
                   value={createdResult.headCredentials.fullName}
                   colors={colors}
@@ -223,11 +325,22 @@ export function RegisterSchoolModal({
                   value={createdResult.headCredentials.username}
                   colors={colors}
                 />
-                <View style={[styles.passwordHighlight, { borderColor: '#DC2626' }]}>
+                <View
+                  style={[
+                    styles.passwordHighlight,
+                    { borderColor: createdResult.school.primaryColor ?? colors.primaryColor },
+                  ]}
+                >
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                     TEMPORARY ACTIVATION PASSWORD
                   </Text>
-                  <Text selectable style={styles.passwordValue}>
+                  <Text
+                    selectable
+                    style={[
+                      styles.passwordValue,
+                      { color: createdResult.school.primaryColor ?? colors.primaryColor },
+                    ]}
+                  >
                     {createdResult.headCredentials.temporaryPassword}
                   </Text>
                 </View>
@@ -242,12 +355,15 @@ export function RegisterSchoolModal({
               <Pressable
                 onPress={() => void handleCopyCredentials()}
                 style={({ pressed }) => [
-                  styles.redButton,
-                  { opacity: pressed ? 0.85 : 1 },
+                  styles.primaryButton,
+                  {
+                    backgroundColor: createdResult.school.primaryColor ?? colors.primaryButtonBg,
+                    opacity: pressed ? 0.85 : 1,
+                  },
                 ]}
               >
                 <Ionicons name="copy-outline" size={17} color="#FFFFFF" />
-                <Text style={[TYPOGRAPHY.caption, styles.redButtonText]}>
+                <Text style={[TYPOGRAPHY.caption, styles.primaryButtonText]}>
                   {Platform.OS === 'web' ? 'Copy Activation Credentials' : 'Copy / Share Credentials'}
                 </Text>
               </Pressable>
@@ -323,15 +439,18 @@ export function RegisterSchoolModal({
                       style={[
                         styles.segmentPill,
                         {
-                          backgroundColor: active ? '#DC2626' : colors.background,
-                          borderColor: active ? '#DC2626' : colors.border,
+                          backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                          borderColor: active ? colors.primaryButtonBg : colors.border,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           TYPOGRAPHY.caption,
-                          { color: active ? '#FFFFFF' : colors.textPrimary, fontWeight: '700' },
+                          {
+                            color: active ? colors.primaryButtonText : colors.textPrimary,
+                            fontWeight: '700',
+                          },
                         ]}
                       >
                         {item.label}
@@ -352,7 +471,153 @@ export function RegisterSchoolModal({
                 ]}
               />
 
-              {/* SECTION 2: HEAD DETAILS */}
+              {/* SECTION 2: LOCATION & GEOFENCE */}
+              <View style={styles.rowBetween}>
+                <Text
+                  style={[TYPOGRAPHY.caption, styles.sectionHeader, { color: colors.textSecondary }]}
+                >
+                  LOCATION &amp; ATTENDANCE GEOFENCE
+                </Text>
+                <Pressable
+                  disabled={locatingGps}
+                  onPress={() => void handleCaptureCurrentGps()}
+                  style={[
+                    styles.gpsChip,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.primaryColor,
+                      opacity: locatingGps ? 0.6 : 1,
+                    },
+                  ]}
+                >
+                  <Ionicons name="navigate-outline" size={13} color={colors.primaryColor} />
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      { color: colors.primaryColor, fontWeight: '700' },
+                    ]}
+                  >
+                    {locatingGps ? 'Locating...' : 'Use Current GPS Location'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {gpsFeedback ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>
+                  {gpsFeedback}
+                </Text>
+              ) : null}
+
+              <View style={styles.segmentRow}>
+                <TextInput
+                  value={latitudeInput}
+                  onChangeText={setLatitudeInput}
+                  placeholder="Latitude (e.g. -17.8292)"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="numbers-and-punctuation"
+                  style={[
+                    styles.input,
+                    styles.flex,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <TextInput
+                  value={longitudeInput}
+                  onChangeText={setLongitudeInput}
+                  placeholder="Longitude (e.g. 31.0522)"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="numbers-and-punctuation"
+                  style={[
+                    styles.input,
+                    styles.flex,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+              </View>
+
+              <TextInput
+                value={radiusInput}
+                onChangeText={setRadiusInput}
+                placeholder="Attendance Radius in meters (default 150)"
+                placeholderTextColor={colors.textSecondary}
+                keyboardType="number-pad"
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                ]}
+              />
+
+              {/* SECTION 3: SCHOOL THEME COLOR */}
+              <Text style={[TYPOGRAPHY.caption, styles.sectionHeader, { color: colors.textSecondary }]}>
+                SCHOOL THEME COLOR
+              </Text>
+
+              <View style={styles.swatchesRow}>
+                {SCHOOL_THEME_PRESETS.map((preset) => {
+                  const selected =
+                    normalizeHexColor(primaryColorInput) === preset.hex &&
+                    isValidHexColor(primaryColorInput);
+                  return (
+                    <Pressable
+                      key={preset.hex}
+                      onPress={() => setPrimaryColorInput(preset.hex)}
+                      accessibilityLabel={`${preset.label} theme ${preset.hex}`}
+                      style={[
+                        styles.swatchItem,
+                        {
+                          borderColor: selected ? colors.textPrimary : colors.border,
+                          backgroundColor: colors.background,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.swatchCircle, { backgroundColor: preset.hex }]}>
+                        {selected ? (
+                          <Ionicons name="checkmark" size={14} color="#FFFFFF" />
+                        ) : null}
+                      </View>
+                      <Text style={[styles.swatchLabel, { color: colors.textPrimary }]}>
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.previewRow}>
+                <TextInput
+                  value={primaryColorInput}
+                  onChangeText={setPrimaryColorInput}
+                  placeholder="#DC2626"
+                  placeholderTextColor={colors.textSecondary}
+                  autoCapitalize="characters"
+                  maxLength={7}
+                  style={[
+                    styles.input,
+                    styles.hexInput,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: isValidHexColor(primaryColorInput)
+                        ? colors.border
+                        : colors.error,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <View style={[styles.livePreviewBtn, { backgroundColor: previewColor }]}>
+                  <Ionicons name="color-palette-outline" size={15} color="#FFFFFF" />
+                  <Text style={styles.livePreviewText}>Live Brand Preview</Text>
+                </View>
+              </View>
+
+              {/* SECTION 4: HEAD DETAILS */}
               <Text style={[TYPOGRAPHY.caption, styles.sectionHeader, { color: colors.textSecondary }]}>
                 INITIAL SCHOOL HEAD ACCOUNT
               </Text>
@@ -405,7 +670,7 @@ export function RegisterSchoolModal({
                 ]}
               />
 
-              {/* SECTION 3: INITIAL STATUS */}
+              {/* SECTION 5: INITIAL STATUS */}
               <Text style={[TYPOGRAPHY.caption, styles.sectionHeader, { color: colors.textSecondary }]}>
                 INITIAL TENANT STATUS
               </Text>
@@ -424,15 +689,18 @@ export function RegisterSchoolModal({
                       style={[
                         styles.segmentPill,
                         {
-                          backgroundColor: active ? '#DC2626' : colors.background,
-                          borderColor: active ? '#DC2626' : colors.border,
+                          backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                          borderColor: active ? colors.primaryButtonBg : colors.border,
                         },
                       ]}
                     >
                       <Text
                         style={[
                           TYPOGRAPHY.caption,
-                          { color: active ? '#FFFFFF' : colors.textPrimary, fontWeight: '700' },
+                          {
+                            color: active ? colors.primaryButtonText : colors.textPrimary,
+                            fontWeight: '700',
+                          },
                         ]}
                       >
                         {st.label}
@@ -446,12 +714,16 @@ export function RegisterSchoolModal({
                 disabled={submitting}
                 onPress={() => void handleSubmit()}
                 style={({ pressed }) => [
-                  styles.redButton,
-                  { opacity: submitting || pressed ? 0.75 : 1, marginTop: SPACING.xs },
+                  styles.primaryButton,
+                  {
+                    backgroundColor: previewColor,
+                    opacity: submitting || pressed ? 0.75 : 1,
+                    marginTop: SPACING.xs,
+                  },
                 ]}
               >
                 <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={[TYPOGRAPHY.caption, styles.redButtonText]}>
+                <Text style={[TYPOGRAPHY.caption, styles.primaryButtonText]}>
                   {submitting ? 'Provisioning School...' : 'Register School & Provision Head'}
                 </Text>
               </Pressable>
@@ -494,19 +766,21 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
-    maxWidth: 520,
-    maxHeight: '90%',
+    maxWidth: 540,
+    maxHeight: '92%',
     alignSelf: 'center',
     borderWidth: 1,
     borderRadius: RADII.lg,
     padding: SPACING.lg,
     gap: SPACING.md,
   },
+  flex: { flex: 1 },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SPACING.sm,
+    flexWrap: 'wrap',
   },
   rowCenter: {
     flexDirection: 'row',
@@ -541,17 +815,74 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  redButton: {
+  gpsChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: RADII.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  swatchesRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  swatchItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderRadius: RADII.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  swatchCircle: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swatchLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  hexInput: {
+    width: 118,
+    fontWeight: '700',
+  },
+  livePreviewBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#DC2626',
+    borderRadius: RADII.md,
+    paddingVertical: SPACING.sm + 4,
+    paddingHorizontal: SPACING.sm,
+  },
+  livePreviewText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  primaryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     borderRadius: RADII.md,
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.md,
   },
-  redButtonText: {
+  primaryButtonText: {
     color: '#FFFFFF',
     fontWeight: '700',
   },
@@ -596,8 +927,6 @@ const styles = StyleSheet.create({
   passwordValue: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#DC2626',
     letterSpacing: 0.8,
   },
 });
-

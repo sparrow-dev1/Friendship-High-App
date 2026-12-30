@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { adminApi } from '../../api/endpoints';
 import {
   SchoolStaffMemberItem,
@@ -24,7 +25,15 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
-import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
+import {
+  DEFAULT_PRIMARY_COLOR,
+  isValidHexColor,
+  normalizeHexColor,
+  RADII,
+  SCHOOL_THEME_PRESETS,
+  SPACING,
+  TYPOGRAPHY,
+} from '../../theme/tokens';
 import { RegisterSchoolModal } from './RegisterSchoolModal';
 
 interface AdminUsersScreenProps {
@@ -78,6 +87,17 @@ export function AdminUsersScreen({
   const [detailSearch, setDetailSearch] = useState('');
   const [togglingStatus, setTogglingStatus] = useState(false);
   const [detailNotice, setDetailNotice] = useState<string | null>(null);
+
+  // Edit School Geofence & Theme modal state
+  const [editSchoolOpen, setEditSchoolOpen] = useState(false);
+  const [editLocation, setEditLocation] = useState('');
+  const [editLat, setEditLat] = useState('');
+  const [editLng, setEditLng] = useState('');
+  const [editRadius, setEditRadius] = useState('150');
+  const [editColor, setEditColor] = useState(DEFAULT_PRIMARY_COLOR);
+  const [locatingGps, setLocatingGps] = useState(false);
+  const [savingSchoolConfig, setSavingSchoolConfig] = useState(false);
+  const [editSchoolError, setEditSchoolError] = useState<string | null>(null);
 
   // Staff edit / password reset modal inside Level 2 Leadership & Staff
   const [selectedStaff, setSelectedStaff] = useState<SchoolStaffMemberItem | null>(null);
@@ -171,6 +191,96 @@ export function AdminUsersScreen({
     setDetailNotice(null);
   };
 
+  const openEditSchoolModal = (school: SchoolSummaryItem) => {
+    setEditLocation(school.location ?? '');
+    setEditLat(school.latitude != null ? String(school.latitude) : '');
+    setEditLng(school.longitude != null ? String(school.longitude) : '');
+    setEditRadius(String(school.geofenceRadiusMeters ?? 150));
+    setEditColor(normalizeHexColor(school.primaryColor));
+    setEditSchoolError(null);
+    setEditSchoolOpen(true);
+  };
+
+  const handleCaptureEditGps = async () => {
+    setEditSchoolError(null);
+    setLocatingGps(true);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (!perm.granted) {
+        setEditSchoolError('Location permission denied. Enter coordinates manually.');
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      setEditLat(pos.coords.latitude.toFixed(6));
+      setEditLng(pos.coords.longitude.toFixed(6));
+    } catch (err) {
+      setEditSchoolError(
+        err instanceof Error ? err.message : 'Unable to capture current GPS coordinates.'
+      );
+    } finally {
+      setLocatingGps(false);
+    }
+  };
+
+  const handleSaveSchoolConfig = async () => {
+    if (!schoolDetail?.school) return;
+    const latTrimmed = editLat.trim();
+    const lngTrimmed = editLng.trim();
+    let parsedLat: number | undefined;
+    let parsedLng: number | undefined;
+    if (latTrimmed.length > 0 || lngTrimmed.length > 0) {
+      if (!latTrimmed || !lngTrimmed) {
+        setEditSchoolError('Provide both Latitude and Longitude together.');
+        return;
+      }
+      parsedLat = Number(latTrimmed);
+      parsedLng = Number(lngTrimmed);
+      if (
+        !Number.isFinite(parsedLat) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        !Number.isFinite(parsedLng) ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
+        setEditSchoolError('Enter valid GPS coordinates (Latitude -90..90, Longitude -180..180).');
+        return;
+      }
+    }
+
+    const parsedRadius = Number(editRadius.trim() || '150');
+    if (!Number.isFinite(parsedRadius) || parsedRadius < 10 || parsedRadius > 10000) {
+      setEditSchoolError('Attendance radius must be between 10 and 10,000 meters.');
+      return;
+    }
+
+    if (!isValidHexColor(editColor)) {
+      setEditSchoolError('Enter a valid 6-digit hex color (#RRGGBB).');
+      return;
+    }
+
+    setSavingSchoolConfig(true);
+    setEditSchoolError(null);
+    try {
+      await adminApi.updateSchool(schoolDetail.school.id, {
+        location: editLocation.trim(),
+        latitude: parsedLat,
+        longitude: parsedLng,
+        geofenceRadiusMeters: Math.round(parsedRadius),
+        primaryColor: normalizeHexColor(editColor),
+      });
+      setEditSchoolOpen(false);
+      setDetailNotice('Updated school geofence coordinates and primary theme color.');
+      await Promise.all([refreshDetail(), refreshSchools()]);
+    } catch (err) {
+      setEditSchoolError(err instanceof Error ? err.message : 'Unable to save school settings.');
+    } finally {
+      setSavingSchoolConfig(false);
+    }
+  };
+
   const handleToggleSchoolActive = async (school: SchoolSummaryItem) => {
     const isCurrentlyActive = school.status.toUpperCase() !== 'INACTIVE';
     const nextStatus: SchoolStatus = isCurrentlyActive ? 'INACTIVE' : 'ACTIVE';
@@ -235,6 +345,10 @@ export function AdminUsersScreen({
     const school = schoolDetail?.school;
     const badge = statusBadgeStyle(school?.status ?? 'ACTIVE');
     const isSchoolActive = (school?.status ?? 'ACTIVE').toUpperCase() !== 'INACTIVE';
+    const schoolBrand = normalizeHexColor(school?.primaryColor);
+    const editPreviewColor = isValidHexColor(editColor)
+      ? normalizeHexColor(editColor)
+      : DEFAULT_PRIMARY_COLOR;
 
     return (
       <ScrollView
@@ -251,7 +365,6 @@ export function AdminUsersScreen({
         }
       >
         <View style={styles.inner}>
-          {/* Back button */}
           <Pressable
             onPress={() => {
               setSelectedSchoolId(null);
@@ -289,7 +402,7 @@ export function AdminUsersScreen({
             </>
           ) : school ? (
             <>
-              {/* Header Card with Activate / Deactivate Toggle */}
+              {/* Header Card with Brand Color Accent & Activate / Deactivate Toggle */}
               <View
                 style={[
                   styles.card,
@@ -297,15 +410,18 @@ export function AdminUsersScreen({
                 ]}
               >
                 <View style={styles.rowBetween}>
-                  <View style={styles.flex}>
-                    <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
-                      {school.name}
-                    </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {school.registrationNumber ?? 'No Reg #'} ·{' '}
-                      {formatSchoolType(school.schoolType)}
-                      {school.location ? ` · ${school.location}` : ''}
-                    </Text>
+                  <View style={[styles.rowCenter, styles.flex]}>
+                    <View style={[styles.brandSwatchDot, { backgroundColor: schoolBrand }]} />
+                    <View style={styles.flex}>
+                      <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                        {school.name}
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        {school.registrationNumber ?? 'No Reg #'} ·{' '}
+                        {formatSchoolType(school.schoolType)}
+                        {school.location ? ` · ${school.location}` : ''}
+                      </Text>
+                    </View>
                   </View>
                   <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
                     <Text style={[styles.statusBadgeText, { color: badge.fg }]}>
@@ -314,12 +430,7 @@ export function AdminUsersScreen({
                   </View>
                 </View>
 
-                <View
-                  style={[
-                    styles.toggleRow,
-                    { borderTopColor: colors.border },
-                  ]}
-                >
+                <View style={[styles.toggleRow, { borderTopColor: colors.border }]}>
                   <View style={styles.flex}>
                     <Text
                       style={[
@@ -369,13 +480,13 @@ export function AdminUsersScreen({
                       }}
                       style={[
                         styles.subTabBtn,
-                        active && { backgroundColor: '#DC2626' },
+                        active && { backgroundColor: colors.primaryButtonBg },
                       ]}
                     >
                       <Text
                         style={[
                           styles.subTabLabel,
-                          { color: active ? '#FFFFFF' : colors.textPrimary },
+                          { color: active ? colors.primaryButtonText : colors.textPrimary },
                         ]}
                         numberOfLines={1}
                       >
@@ -390,16 +501,8 @@ export function AdminUsersScreen({
               {subTab === 'OVERVIEW' ? (
                 <View style={styles.stack}>
                   <View style={styles.kpiRow}>
-                    <MiniMetric
-                      label="Head"
-                      value={String(school.headCount)}
-                      colors={colors}
-                    />
-                    <MiniMetric
-                      label="Staff"
-                      value={String(school.staffCount)}
-                      colors={colors}
-                    />
+                    <MiniMetric label="Head" value={String(school.headCount)} colors={colors} />
+                    <MiniMetric label="Staff" value={String(school.staffCount)} colors={colors} />
                     <MiniMetric
                       label="Students"
                       value={String(school.studentCount)}
@@ -411,6 +514,60 @@ export function AdminUsersScreen({
                       colors={colors}
                       highlight={school.openTickets > 0}
                     />
+                  </View>
+
+                  {/* Geofence & Brand Theme Card */}
+                  <View
+                    style={[
+                      styles.card,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={styles.rowBetween}>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          styles.eyebrow,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        ATTENDANCE GEOFENCE &amp; BRAND THEME
+                      </Text>
+                      <Pressable
+                        onPress={() => openEditSchoolModal(school)}
+                        style={[
+                          styles.outlineSmallBtn,
+                          { borderColor: colors.border, backgroundColor: colors.background },
+                        ]}
+                      >
+                        <Ionicons name="create-outline" size={14} color={colors.textPrimary} />
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            { color: colors.textPrimary, fontWeight: '700' },
+                          ]}
+                        >
+                          Edit Geofence &amp; Theme
+                        </Text>
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.rowCenter}>
+                      <View style={[styles.brandSwatchDot, { backgroundColor: schoolBrand }]} />
+                      <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                        Theme Color: {schoolBrand}
+                      </Text>
+                    </View>
+
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
+                      Campus GPS:{' '}
+                      {school.latitude != null && school.longitude != null
+                        ? `${school.latitude.toFixed(5)}, ${school.longitude.toFixed(5)}`
+                        : 'Not set yet (legacy unrestricted check-in)'}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
+                      Attendance Geofence Radius: {school.geofenceRadiusMeters ?? 150}m
+                    </Text>
                   </View>
 
                   {/* Head Contact Details Card */}
@@ -446,13 +603,25 @@ export function AdminUsersScreen({
                       <Pressable
                         onPress={() => onCreateTicketForSchool(school.id)}
                         style={({ pressed }) => [
-                          styles.redBtn,
+                          styles.primaryBtn,
                           styles.flex,
-                          { opacity: pressed ? 0.85 : 1 },
+                          {
+                            backgroundColor: colors.primaryButtonBg,
+                            opacity: pressed ? 0.85 : 1,
+                          },
                         ]}
                       >
-                        <Ionicons name="add-circle-outline" size={17} color="#FFFFFF" />
-                        <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                        <Ionicons
+                          name="add-circle-outline"
+                          size={17}
+                          color={colors.primaryButtonText}
+                        />
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            { color: colors.primaryButtonText, fontWeight: '700' },
+                          ]}
+                        >
                           Create Ticket for {school.name}
                         </Text>
                       </Pressable>
@@ -622,6 +791,219 @@ export function AdminUsersScreen({
           ) : null}
         </View>
 
+        {/* EDIT SCHOOL GEOFENCE & THEME MODAL */}
+        <Modal
+          visible={editSchoolOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEditSchoolOpen(false)}
+        >
+          <KeyboardAvoidingView
+            style={styles.modalBackdrop}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          >
+            <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditSchoolOpen(false)} />
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <ScrollView contentContainerStyle={{ gap: 10 }} keyboardShouldPersistTaps="handled">
+                <View style={styles.rowBetween}>
+                  <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                    Edit Geofence &amp; Theme
+                  </Text>
+                  <Pressable onPress={() => setEditSchoolOpen(false)}>
+                    <Ionicons name="close" size={20} color={colors.textSecondary} />
+                  </Pressable>
+                </View>
+
+                {editSchoolError ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>
+                    {editSchoolError}
+                  </Text>
+                ) : null}
+
+                <TextInput
+                  value={editLocation}
+                  onChangeText={setEditLocation}
+                  placeholder="Location / Address"
+                  placeholderTextColor={colors.textSecondary}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+
+                <View style={styles.rowBetween}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    Campus GPS Coordinates
+                  </Text>
+                  <Pressable
+                    disabled={locatingGps}
+                    onPress={() => void handleCaptureEditGps()}
+                    style={[
+                      styles.outlineSmallBtn,
+                      { borderColor: colors.primaryColor, backgroundColor: colors.background },
+                    ]}
+                  >
+                    <Ionicons name="navigate-outline" size={13} color={colors.primaryColor} />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.primaryColor, fontWeight: '700' },
+                      ]}
+                    >
+                      {locatingGps ? 'Locating...' : 'Use Current GPS Location'}
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <View style={styles.rowGap}>
+                  <TextInput
+                    value={editLat}
+                    onChangeText={setEditLat}
+                    placeholder="Latitude"
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numbers-and-punctuation"
+                    style={[
+                      styles.input,
+                      styles.flex,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                  />
+                  <TextInput
+                    value={editLng}
+                    onChangeText={setEditLng}
+                    placeholder="Longitude"
+                    placeholderTextColor={colors.textSecondary}
+                    keyboardType="numbers-and-punctuation"
+                    style={[
+                      styles.input,
+                      styles.flex,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Attendance Radius (meters)
+                </Text>
+                <TextInput
+                  value={editRadius}
+                  onChangeText={setEditRadius}
+                  placeholder="150"
+                  placeholderTextColor={colors.textSecondary}
+                  keyboardType="number-pad"
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  School Primary Theme Color
+                </Text>
+                <View style={styles.rolesGrid}>
+                  {SCHOOL_THEME_PRESETS.map((preset) => {
+                    const selected =
+                      normalizeHexColor(editColor) === preset.hex && isValidHexColor(editColor);
+                    return (
+                      <Pressable
+                        key={preset.hex}
+                        onPress={() => setEditColor(preset.hex)}
+                        style={[
+                          styles.swatchChip,
+                          {
+                            borderColor: selected ? colors.textPrimary : colors.border,
+                            backgroundColor: colors.background,
+                          },
+                        ]}
+                      >
+                        <View style={[styles.swatchDotSmall, { backgroundColor: preset.hex }]}>
+                          {selected ? (
+                            <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+                          ) : null}
+                        </View>
+                        <Text style={[styles.statusBadgeText, { color: colors.textPrimary }]}>
+                          {preset.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.rowGap}>
+                  <TextInput
+                    value={editColor}
+                    onChangeText={setEditColor}
+                    placeholder="#DC2626"
+                    placeholderTextColor={colors.textSecondary}
+                    autoCapitalize="characters"
+                    maxLength={7}
+                    style={[
+                      styles.input,
+                      {
+                        width: 118,
+                        fontWeight: '700',
+                        backgroundColor: colors.inputBg,
+                        borderColor: isValidHexColor(editColor) ? colors.border : colors.error,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                  />
+                  <View
+                    style={[
+                      styles.primaryBtn,
+                      styles.flex,
+                      { backgroundColor: editPreviewColor, paddingVertical: 11 },
+                    ]}
+                  >
+                    <Ionicons name="color-palette-outline" size={15} color="#FFFFFF" />
+                    <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                      Live Preview
+                    </Text>
+                  </View>
+                </View>
+
+                <Pressable
+                  disabled={savingSchoolConfig}
+                  onPress={() => void handleSaveSchoolConfig()}
+                  style={[
+                    styles.primaryBtn,
+                    {
+                      backgroundColor: editPreviewColor,
+                      paddingVertical: 12,
+                      opacity: savingSchoolConfig ? 0.65 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                    {savingSchoolConfig ? 'Saving...' : 'Save Geofence & Theme'}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
         {/* STAFF MEMBER EDIT / PASSWORD RESET MODAL */}
         <Modal
           visible={selectedStaff !== null}
@@ -703,15 +1085,15 @@ export function AdminUsersScreen({
                           style={[
                             styles.roleChip,
                             {
-                              backgroundColor: active ? '#DC2626' : colors.background,
-                              borderColor: active ? '#DC2626' : colors.border,
+                              backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                              borderColor: active ? colors.primaryButtonBg : colors.border,
                             },
                           ]}
                         >
                           <Text
                             style={[
                               styles.statusBadgeText,
-                              { color: active ? '#FFFFFF' : colors.textPrimary },
+                              { color: active ? colors.primaryButtonText : colors.textPrimary },
                             ]}
                           >
                             {r}
@@ -743,9 +1125,21 @@ export function AdminUsersScreen({
                   <Pressable
                     disabled={savingStaff}
                     onPress={() => void handleSaveStaffUpdates()}
-                    style={[styles.redBtn, { paddingVertical: 12, opacity: savingStaff ? 0.65 : 1 }]}
+                    style={[
+                      styles.primaryBtn,
+                      {
+                        backgroundColor: colors.primaryButtonBg,
+                        paddingVertical: 12,
+                        opacity: savingStaff ? 0.65 : 1,
+                      },
+                    ]}
                   >
-                    <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.primaryButtonText, fontWeight: '700' },
+                      ]}
+                    >
                       {savingStaff ? 'Saving...' : 'Save Account Changes'}
                     </Text>
                   </Pressable>
@@ -770,22 +1164,29 @@ export function AdminUsersScreen({
       }
     >
       <View style={styles.inner}>
-        {/* Header + Register School */}
         <View style={styles.rowBetween}>
           <View style={styles.flex}>
             <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
               Schools Directory
             </Text>
             <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-              Select a school tenant to view leadership, staff, students, or toggle access.
+              Select a school tenant to view leadership, staff, students, geofence, or theme.
             </Text>
           </View>
           <Pressable
             onPress={() => setRegisterOpen(true)}
-            style={({ pressed }) => [styles.redBtn, { opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: colors.primaryButtonBg, opacity: pressed ? 0.85 : 1 },
+            ]}
           >
-            <Ionicons name="add" size={17} color="#FFFFFF" />
-            <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+            <Ionicons name="add" size={17} color={colors.primaryButtonText} />
+            <Text
+              style={[
+                TYPOGRAPHY.caption,
+                { color: colors.primaryButtonText, fontWeight: '700' },
+              ]}
+            >
               Register School
             </Text>
           </Pressable>
@@ -795,7 +1196,6 @@ export function AdminUsersScreen({
           <ErrorBanner message={schoolsError} onRetry={() => void refreshSchools()} />
         ) : null}
 
-        {/* Search + Sort Controls */}
         <View style={styles.rowGap}>
           <View
             style={[
@@ -828,7 +1228,6 @@ export function AdminUsersScreen({
           </Pressable>
         </View>
 
-        {/* Schools List */}
         {schoolsLoading && !schools ? (
           <>
             <SkeletonCard height={116} />
@@ -845,6 +1244,8 @@ export function AdminUsersScreen({
         ) : (
           filteredSchools.map((school) => {
             const badge = statusBadgeStyle(school.status);
+            const brandHex = normalizeHexColor(school.primaryColor);
+            const hasGps = school.latitude != null && school.longitude != null;
             return (
               <Pressable
                 key={school.id}
@@ -859,20 +1260,23 @@ export function AdminUsersScreen({
                 ]}
               >
                 <View style={styles.rowBetween}>
-                  <View style={styles.flex}>
-                    <Text
-                      style={[
-                        TYPOGRAPHY.sectionTitle,
-                        { color: colors.textPrimary, fontSize: 16 },
-                      ]}
-                    >
-                      {school.name}
-                    </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {school.registrationNumber ?? 'No Reg #'} ·{' '}
-                      {formatSchoolType(school.schoolType)}
-                      {school.location ? ` · ${school.location}` : ''}
-                    </Text>
+                  <View style={[styles.rowCenter, styles.flex]}>
+                    <View style={[styles.brandSwatchDot, { backgroundColor: brandHex }]} />
+                    <View style={styles.flex}>
+                      <Text
+                        style={[
+                          TYPOGRAPHY.sectionTitle,
+                          { color: colors.textPrimary, fontSize: 16 },
+                        ]}
+                      >
+                        {school.name}
+                      </Text>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                        {school.registrationNumber ?? 'No Reg #'} ·{' '}
+                        {formatSchoolType(school.schoolType)}
+                        {school.location ? ` · ${school.location}` : ''}
+                      </Text>
+                    </View>
                   </View>
                   <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
                     <Text style={[styles.statusBadgeText, { color: badge.fg }]}>
@@ -887,6 +1291,11 @@ export function AdminUsersScreen({
                     Students
                   </Text>
                   <View style={styles.rowCenter}>
+                    <View style={[styles.statusBadge, { backgroundColor: colors.pillBg }]}>
+                      <Text style={[styles.statusBadgeText, { color: colors.pillText }]}>
+                        {hasGps ? `GPS ${school.geofenceRadiusMeters ?? 150}m` : 'GPS Unset'}
+                      </Text>
+                    </View>
                     {school.openTickets > 0 ? (
                       <View style={[styles.statusBadge, { backgroundColor: '#FEF2F2' }]}>
                         <Text style={[styles.statusBadgeText, { color: '#DC2626' }]}>
@@ -922,7 +1331,13 @@ function MiniMetric({
 }: {
   label: string;
   value: string;
-  colors: { card: string; border: string; textPrimary: string; textSecondary: string };
+  colors: {
+    card: string;
+    border: string;
+    textPrimary: string;
+    textSecondary: string;
+    primaryColor: string;
+  };
   highlight?: boolean;
 }) {
   return (
@@ -931,14 +1346,14 @@ function MiniMetric({
         styles.miniMetric,
         {
           backgroundColor: colors.card,
-          borderColor: highlight ? '#DC2626' : colors.border,
+          borderColor: highlight ? colors.primaryColor : colors.border,
         },
       ]}
     >
       <Text
         style={[
           TYPOGRAPHY.sectionTitle,
-          { color: highlight ? '#DC2626' : colors.textPrimary, fontSize: 18 },
+          { color: highlight ? colors.primaryColor : colors.textPrimary, fontSize: 18 },
         ]}
       >
         {value}
@@ -977,22 +1392,35 @@ const styles = StyleSheet.create({
   rowCenter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   rowGap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.sm,
   },
-  redBtn: {
+  brandSwatchDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  primaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    backgroundColor: '#DC2626',
     borderRadius: RADII.md,
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
+  },
+  outlineSmallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: RADII.full,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   searchBar: {
     flexDirection: 'row',
@@ -1039,6 +1467,8 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingTop: 8,
     marginTop: 2,
+    gap: 6,
+    flexWrap: 'wrap',
   },
   toggleRow: {
     flexDirection: 'row',
@@ -1093,8 +1523,8 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 460,
-    maxHeight: '88%',
+    maxWidth: 480,
+    maxHeight: '90%',
     alignSelf: 'center',
     borderWidth: 1,
     borderRadius: RADII.lg,
@@ -1118,5 +1548,21 @@ const styles = StyleSheet.create({
     borderRadius: RADII.full,
     paddingHorizontal: 10,
     paddingVertical: 5,
+  },
+  swatchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1.5,
+    borderRadius: RADII.full,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  swatchDotSmall: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

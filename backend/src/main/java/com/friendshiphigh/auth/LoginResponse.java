@@ -19,4 +19,8 @@ public class LoginResponse {
     private List<String> roles;
     private Long schoolId;
     private String schoolName;
+    private String schoolPrimaryColor;
+    private Double schoolLatitude;
+    private Double schoolLongitude;
+    private Integer geofenceRadiusMeters;
 }

@@ -1,8 +1,13 @@
 package com.friendshiphigh.admin;
 
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.util.List;
@@ -70,6 +75,10 @@ public final class AdminDtos {
             String registrationNumber,
             String schoolType,
             String location,
+            Double latitude,
+            Double longitude,
+            int geofenceRadiusMeters,
+            String primaryColor,
             String status,
             Integer maxUsers,
             Long headUserId,
@@ -93,6 +102,17 @@ public final class AdminDtos {
             @Size(max = 60) String registrationNumber,
             @Size(max = 30) String schoolType,
             @Size(max = 255) String location,
+            @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")
+            @DecimalMax(value = "90.0", message = "Latitude must be between -90 and 90")
+            Double latitude,
+            @DecimalMin(value = "-180.0", message = "Longitude must be between -180 and 180")
+            @DecimalMax(value = "180.0", message = "Longitude must be between -180 and 180")
+            Double longitude,
+            @Min(value = 10, message = "Geofence radius must be at least 10 meters")
+            @Max(value = 10000, message = "Geofence radius cannot exceed 10,000 meters")
+            Integer geofenceRadiusMeters,
+            @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "primaryColor must be in #RRGGBB hex format")
+            String primaryColor,
             @Size(max = 20) String status,
             Integer maxUsers,
             @NotBlank(message = "Head full name is required")
@@ -102,6 +122,25 @@ public final class AdminDtos {
             @NotBlank(message = "Head phone number is required")
             @Size(max = 30) String headPhone,
             @Size(max = 50) String headStaffId
+    ) {
+    }
+
+    public record UpdateSchoolRequest(
+            @Size(max = 180) String name,
+            @Size(max = 30) String schoolType,
+            @Size(max = 255) String location,
+            @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")
+            @DecimalMax(value = "90.0", message = "Latitude must be between -90 and 90")
+            Double latitude,
+            @DecimalMin(value = "-180.0", message = "Longitude must be between -180 and 180")
+            @DecimalMax(value = "180.0", message = "Longitude must be between -180 and 180")
+            Double longitude,
+            @Min(value = 10, message = "Geofence radius must be at least 10 meters")
+            @Max(value = 10000, message = "Geofence radius cannot exceed 10,000 meters")
+            Integer geofenceRadiusMeters,
+            @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "primaryColor must be in #RRGGBB hex format")
+            String primaryColor,
+            @Size(max = 20) String status
     ) {
     }
 

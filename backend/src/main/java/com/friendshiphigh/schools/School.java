@@ -16,6 +16,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.Locale;
 
 @Entity
 @Table(name = "schools")
@@ -26,6 +27,9 @@ import java.time.OffsetDateTime;
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class School {
+
+    public static final String DEFAULT_PRIMARY_COLOR = "#DC2626";
+    public static final int DEFAULT_GEOFENCE_RADIUS_METERS = 150;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -44,6 +48,20 @@ public class School {
 
     @Column(name = "location", length = 255)
     private String location;
+
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
+    @Builder.Default
+    @Column(name = "geofence_radius_meters", nullable = false)
+    private Integer geofenceRadiusMeters = DEFAULT_GEOFENCE_RADIUS_METERS;
+
+    @Builder.Default
+    @Column(name = "primary_color", nullable = false, length = 7)
+    private String primaryColor = DEFAULT_PRIMARY_COLOR;
 
     @Builder.Default
     @Column(name = "status", nullable = false, length = 20)
@@ -65,11 +83,23 @@ public class School {
         if (this.updatedAt == null) this.updatedAt = now;
         if (this.schoolType == null) this.schoolType = "HIGH_SCHOOL";
         if (this.status == null) this.status = "ACTIVE";
+        normalizeThemeAndGeofence();
     }
 
     @PreUpdate
     protected void onUpdate() {
         this.updatedAt = OffsetDateTime.now();
+        normalizeThemeAndGeofence();
+    }
+
+    private void normalizeThemeAndGeofence() {
+        if (this.geofenceRadiusMeters == null || this.geofenceRadiusMeters <= 0) {
+            this.geofenceRadiusMeters = DEFAULT_GEOFENCE_RADIUS_METERS;
+        }
+        if (this.primaryColor == null || !this.primaryColor.trim().matches("^#[0-9A-Fa-f]{6}$")) {
+            this.primaryColor = DEFAULT_PRIMARY_COLOR;
+        } else {
+            this.primaryColor = this.primaryColor.trim().toUpperCase(Locale.ROOT);
+        }
     }
 }
-

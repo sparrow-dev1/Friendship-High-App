@@ -15,7 +15,6 @@ import {
   SchoolDetailResponse,
   SchoolStatus,
   SchoolSummaryItem,
-  UpdatePlatformSettingsRequest,
   AnalyzeClassRequest,
   AnalyzeClassResponse,
   AssessmentResponse,
@@ -92,6 +91,8 @@ import {
   StudentStatementResponse,
   SubjectResponse,
   SupportRequestItem,
+  TeacherCheckInRequest,
+  TeacherCheckInResponse,
   TeacherOptionItem,
   TeacherTodayResponse,
   TermReportCardResponse,
@@ -99,6 +100,8 @@ import {
   TermResponse,
   TimetableSlotResponse,
   TimetableUploadPreviewResponse,
+  UpdatePlatformSettingsRequest,
+  UpdateSchoolRequest,
   UpdateStaffStatusRequest,
   UpdateStudentStatusRequest,
   UpdateTermReportCommentRequest,
@@ -689,6 +692,19 @@ export const teacherHodApi = {
     return unwrap(res.data, 'Failed to update H.O.D. assignment');
   },
 
+  async getTodayAttendanceCheckIn(): Promise<TeacherCheckInResponse> {
+    const res = await apiRequest<TeacherCheckInResponse>('/teacher/attendance/today');
+    return unwrap(res.data, 'Attendance check-in status unavailable');
+  },
+
+  async checkInAttendanceWithGps(request: TeacherCheckInRequest): Promise<TeacherCheckInResponse> {
+    const res = await apiRequest<TeacherCheckInResponse>('/teacher/attendance/check-in', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Attendance check-in failed');
+  },
+
   async getTodayTimetable(): Promise<TeacherTodayResponse> {
     const res = await apiRequest<TeacherTodayResponse>('/teacher/timetable/today');
     return unwrap(res.data, 'Teacher timetable unavailable');
@@ -875,6 +891,17 @@ export const adminApi = {
       query: params,
     });
     return unwrap(res.data, 'Unable to load school details');
+  },
+
+  async updateSchool(
+    schoolId: number,
+    request: UpdateSchoolRequest
+  ): Promise<SchoolSummaryItem> {
+    const res = await apiRequest<SchoolSummaryItem>(`/admin/schools/${schoolId}`, {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to update school configuration');
   },
 
   async updateSchoolStatus(

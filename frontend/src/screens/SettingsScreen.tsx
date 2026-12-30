@@ -380,7 +380,7 @@ export function SettingsScreen() {
                 disabled={savingPlatform}
                 value={maintenanceMode}
                 onValueChange={(val) => void handleToggleMaintenance(val)}
-                trackColor={{ false: colors.border, true: '#DC2626' }}
+                trackColor={{ false: colors.border, true: colors.primaryColor }}
                 thumbColor="#FFFFFF"
               />
             </View>
@@ -404,13 +404,13 @@ export function SettingsScreen() {
               style={[
                 styles.primaryButton,
                 {
-                  backgroundColor: '#DC2626',
+                  backgroundColor: colors.primaryButtonBg,
                   alignSelf: 'flex-start',
                   opacity: savingPlatform ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
                 {savingPlatform ? 'Saving...' : 'Save Banner Message'}
               </Text>
             </Pressable>
@@ -474,13 +474,13 @@ export function SettingsScreen() {
               style={[
                 styles.primaryButton,
                 {
-                  backgroundColor: '#DC2626',
+                  backgroundColor: colors.primaryButtonBg,
                   alignSelf: 'flex-start',
                   opacity: changingPwd ? 0.65 : 1,
                 },
               ]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
                 {changingPwd ? 'Updating...' : 'Update Password'}
               </Text>
             </Pressable>

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppState,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -13,11 +14,13 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Location from 'expo-location';
 import { ApiError } from '../../api/client';
 import { teacherHodApi } from '../../api/endpoints';
 import {
   ClassStudentRow,
   HodDepartmentOverviewResponse,
+  TeacherCheckInResponse,
   TeacherTodayResponse,
 } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -78,11 +81,21 @@ export function TeacherHomeScreen({
   const [savingReport, setSavingReport] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
+  // Geofenced Campus GPS Attendance Check-In state
+  const [checkingInGps, setCheckingInGps] = useState(false);
+  const [localCheckIn, setLocalCheckIn] = useState<TeacherCheckInResponse | null>(null);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [locationDenied, setLocationDenied] = useState(false);
+
   const { data, loading, refreshing, error, refresh } = useApi<{
     today: TeacherTodayResponse;
     dept: HodDepartmentOverviewResponse | null;
+    checkin: TeacherCheckInResponse | null;
   }>(async () => {
-    const today = await teacherHodApi.getTodayTimetable();
+    const [today, checkin] = await Promise.all([
+      teacherHodApi.getTodayTimetable(),
+      teacherHodApi.getTodayAttendanceCheckIn().catch(() => null),
+    ]);
     let dept: HodDepartmentOverviewResponse | null = null;
     if (today.isHod) {
       try {
@@ -91,11 +104,43 @@ export function TeacherHomeScreen({
         dept = null;
       }
     }
-    return { today, dept };
+    return { today, dept, checkin };
   }, [], 'teacher-today');
 
   const today = data?.today ?? null;
   const dept = data?.dept ?? null;
+  const checkinStatus = localCheckIn ?? data?.checkin ?? null;
+
+  const handleGpsCheckIn = async () => {
+    setCheckingInGps(true);
+    setCheckInError(null);
+    setLocationDenied(false);
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (!perm.granted) {
+        setLocationDenied(true);
+        setCheckInError(
+          'GPS permission is required to verify that you are inside your school attendance zone.'
+        );
+        return;
+      }
+      const pos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      const res = await teacherHodApi.checkInAttendanceWithGps({
+        latitude: pos.coords.latitude,
+        longitude: pos.coords.longitude,
+      });
+      setLocalCheckIn(res);
+      setNotice(res.warning ? `${res.message} (${res.warning})` : res.message);
+    } catch (err) {
+      setCheckInError(
+        err instanceof Error ? err.message : 'Unable to verify GPS attendance check-in.'
+      );
+    } finally {
+      setCheckingInGps(false);
+    }
+  };
   const isHod = Boolean(today?.isHod);
 
   const staffName = useMemo(() => {
@@ -304,7 +349,9 @@ export function TeacherHomeScreen({
             ]}
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
-            {(today?.nextDue.length ?? 0) > 0 ? <View style={styles.bellDot} /> : null}
+            {(today?.nextDue.length ?? 0) > 0 ? (
+              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
+            ) : null}
           </Pressable>
         </View>
 
@@ -401,6 +448,109 @@ export function TeacherHomeScreen({
           </>
         ) : segment === 'MY_CLASSES' || !isHod ? (
           <>
+            {/* CARD 0: Campus GPS Attendance Check-In */}
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: checkinStatus?.checkedIn ? '#16A34A' : colors.border,
+                },
+              ]}
+            >
+              <View style={styles.rowBetween}>
+                <View style={styles.flex}>
+                  <Text style={[styles.cardEyebrow, { color: colors.textSecondary }]}>
+                    STAFF CAMPUS ATTENDANCE
+                  </Text>
+                  <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                    {checkinStatus?.checkedIn ? 'Checked In on Campus' : 'Morning GPS Check-In'}
+                  </Text>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                    {checkinStatus?.checkedIn
+                      ? `${
+                          checkinStatus.checkedInAt
+                            ? `Verified at ${new Date(checkinStatus.checkedInAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}`
+                            : 'Verified today'
+                        }${
+                          checkinStatus.distanceMeters != null
+                            ? ` · ${checkinStatus.distanceMeters}m from school center`
+                            : ''
+                        }`
+                      : checkinStatus && !checkinStatus.geofenceConfigured
+                        ? 'Campus coordinates not yet configured by admin — tap to check in.'
+                        : `Requires foreground GPS within ${checkinStatus?.geofenceRadiusMeters ?? user?.geofenceRadiusMeters ?? 150}m of school.`}
+                  </Text>
+                </View>
+
+                {checkinStatus?.checkedIn ? (
+                  <View style={[styles.pillBadge, { backgroundColor: '#DCFCE7' }]}>
+                    <Text style={[styles.pillText, { color: '#16A34A' }]}>Present</Text>
+                  </View>
+                ) : (
+                  <Pressable
+                    disabled={checkingInGps}
+                    onPress={() => void handleGpsCheckIn()}
+                    style={({ pressed }) => [
+                      styles.inlineActionBtn,
+                      {
+                        backgroundColor: colors.primaryButtonBg,
+                        marginTop: 0,
+                        opacity: checkingInGps || pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    <Ionicons name="location-outline" size={16} color={colors.primaryButtonText} />
+                    <Text
+                      style={[
+                        TYPOGRAPHY.caption,
+                        { color: colors.primaryButtonText, fontWeight: '700' },
+                      ]}
+                    >
+                      {checkingInGps ? 'Verifying GPS...' : 'Check In'}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {checkinStatus?.warning ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.warningText }]}>
+                  {checkinStatus.warning}
+                </Text>
+              ) : null}
+
+              {checkInError ? (
+                <View
+                  style={[
+                    styles.noticeBanner,
+                    { backgroundColor: colors.errorBg, borderColor: colors.error },
+                  ]}
+                >
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.error, fontWeight: '600' }]}>
+                    {checkInError}
+                  </Text>
+                  {locationDenied && Platform.OS !== 'web' ? (
+                    <Pressable
+                      onPress={() => void Linking.openSettings()}
+                      style={{ marginTop: 6, alignSelf: 'flex-start' }}
+                    >
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          { color: colors.primaryColor, fontWeight: '700' },
+                        ]}
+                      >
+                        Open Device Settings →
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </View>
+
             {/* CARD 1: Now & Next Lesson */}
             <View
               style={[
@@ -417,8 +567,8 @@ export function TeacherHomeScreen({
                       : 'NEXT LESSON'}
                 </Text>
                 {today?.minutesUntilNext ? (
-                  <View style={[styles.pillBadge, { backgroundColor: '#FEF2F2' }]}>
-                    <Text style={[styles.pillText, { color: '#DC2626' }]}>
+                  <View style={[styles.pillBadge, { backgroundColor: colors.primaryTintBg }]}>
+                    <Text style={[styles.pillText, { color: colors.primaryColor }]}>
                       In {today.minutesUntilNext} min
                     </Text>
                   </View>

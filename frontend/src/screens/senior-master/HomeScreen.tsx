@@ -236,7 +236,7 @@ export function SeniorMasterHomeScreen({
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
             {progress && progress.behindTargetCount > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: '#DC2626' }]} />
+              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
             ) : null}
           </Pressable>
         </View>

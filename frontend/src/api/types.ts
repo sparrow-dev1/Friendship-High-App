@@ -21,6 +21,10 @@ export interface LoginResponse {
   roles: string[];
   schoolId?: number | null;
   schoolName?: string | null;
+  schoolPrimaryColor?: string | null;
+  schoolLatitude?: number | null;
+  schoolLongitude?: number | null;
+  geofenceRadiusMeters?: number | null;
 }
 
 export interface UserProfileResponse {
@@ -32,6 +36,10 @@ export interface UserProfileResponse {
   permissions: string[];
   schoolId?: number | null;
   schoolName?: string | null;
+  schoolPrimaryColor?: string | null;
+  schoolLatitude?: number | null;
+  schoolLongitude?: number | null;
+  geofenceRadiusMeters?: number | null;
 }
 
 // ------------------------------------------------------------------ Academics
@@ -1435,6 +1443,10 @@ export interface SchoolSummaryItem {
   registrationNumber: string | null;
   schoolType: SchoolType | string;
   location: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceRadiusMeters?: number;
+  primaryColor?: string;
   status: SchoolStatus | string;
   maxUsers: number | null;
   headUserId: number | null;
@@ -1455,12 +1467,45 @@ export interface RegisterSchoolRequest {
   registrationNumber: string;
   schoolType: SchoolType;
   location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceRadiusMeters?: number;
+  primaryColor?: string;
   status: 'ACTIVE' | 'TRIAL';
   maxUsers?: number;
   headFullName: string;
   headEmail?: string;
   headPhone: string;
   headStaffId?: string;
+}
+
+export interface UpdateSchoolRequest {
+  name?: string;
+  schoolType?: SchoolType;
+  location?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  geofenceRadiusMeters?: number;
+  primaryColor?: string;
+  status?: SchoolStatus;
+}
+
+export interface TeacherCheckInRequest {
+  latitude: number;
+  longitude: number;
+}
+
+export interface TeacherCheckInResponse {
+  checkedIn: boolean;
+  checkinDate: string;
+  checkedInAt: string | null;
+  distanceMeters: number | null;
+  geofenceRadiusMeters: number;
+  geofenceConfigured: boolean;
+  schoolLatitude: number | null;
+  schoolLongitude: number | null;
+  warning: string | null;
+  message: string;
 }
 
 export interface HeadActivationCredentials {

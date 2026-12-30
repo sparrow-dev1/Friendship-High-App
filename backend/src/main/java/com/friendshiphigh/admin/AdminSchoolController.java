@@ -4,6 +4,7 @@ import com.friendshiphigh.admin.AdminDtos.RegisterSchoolRequest;
 import com.friendshiphigh.admin.AdminDtos.RegisterSchoolResponse;
 import com.friendshiphigh.admin.AdminDtos.SchoolDetailResponse;
 import com.friendshiphigh.admin.AdminDtos.SchoolSummaryItem;
+import com.friendshiphigh.admin.AdminDtos.UpdateSchoolRequest;
 import com.friendshiphigh.admin.AdminDtos.UpdateSchoolStatusRequest;
 import com.friendshiphigh.common.ApiResponse;
 import com.friendshiphigh.security.CustomUserDetails;
@@ -58,6 +59,17 @@ public class AdminSchoolController {
         return ResponseEntity.ok(ApiResponse.ok(
                 "School details retrieved",
                 adminService.getSchoolDetail(schoolId, q, role)
+        ));
+    }
+
+    @PatchMapping("/{schoolId}")
+    public ResponseEntity<ApiResponse<SchoolSummaryItem>> updateSchool(
+            @PathVariable Long schoolId,
+            @Valid @RequestBody UpdateSchoolRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "School configuration updated",
+                adminService.updateSchool(schoolId, request, currentUser.getId())
         ));
     }
 

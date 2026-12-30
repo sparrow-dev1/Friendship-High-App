@@ -16,6 +16,8 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.RecordMarksRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.RecordMarksResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterResponse;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInRequest;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherTodayResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -45,7 +47,31 @@ public class TeacherHodController {
     private static final String HOD_ROLES =
             "hasAnyRole('HOD', 'TEACHER')";
 
+    private static final String STAFF_CHECKIN_ROLES =
+            "hasAnyRole('TEACHER', 'HOD', 'SENIOR_MASTER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'HEAD', 'ACCOUNTANT', 'BURSAR', 'ACCOUNTS_CLERK', 'RECEPTIONIST')";
+
     private final TeacherHodService teacherHodService;
+
+    // ------------------------------------------------------------------ Geofenced Staff GPS Attendance Check-In
+
+    @GetMapping("/teacher/attendance/today")
+    @PreAuthorize(STAFF_CHECKIN_ROLES)
+    public ResponseEntity<ApiResponse<TeacherCheckInResponse>> getTodayAttendanceCheckIn(
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Today's staff attendance status retrieved",
+                teacherHodService.getTodayCheckInStatus(currentUser.getId())
+        ));
+    }
+
+    @PostMapping("/teacher/attendance/check-in")
+    @PreAuthorize(STAFF_CHECKIN_ROLES)
+    public ResponseEntity<ApiResponse<TeacherCheckInResponse>> checkInAttendanceWithGps(
+            @Valid @RequestBody TeacherCheckInRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        TeacherCheckInResponse result = teacherHodService.checkInWithGps(currentUser.getId(), request);
+        return ResponseEntity.ok(ApiResponse.ok(result.message(), result));
+    }
 
     // ------------------------------------------------------------------ Leadership H.O.D. Assignment
 

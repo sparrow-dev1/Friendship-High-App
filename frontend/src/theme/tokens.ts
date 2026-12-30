@@ -1,11 +1,24 @@
 export type ThemeMode = 'light' | 'dark';
 
+export const DEFAULT_PRIMARY_COLOR = '#DC2626';
+
+export const SCHOOL_THEME_PRESETS: ReadonlyArray<{ hex: string; label: string }> = [
+  { hex: '#DC2626', label: 'Red' },
+  { hex: '#1D4ED8', label: 'Blue' },
+  { hex: '#059669', label: 'Green' },
+  { hex: '#7C3AED', label: 'Purple' },
+  { hex: '#D97706', label: 'Amber' },
+  { hex: '#0F766E', label: 'Teal' },
+];
+
 export interface ThemeColors {
   background: string;
   card: string;
   border: string;
   textPrimary: string;
   textSecondary: string;
+  primaryColor: string;
+  primaryTintBg: string;
   primaryButtonBg: string;
   primaryButtonText: string;
   activeTab: string;
@@ -22,15 +35,47 @@ export interface ThemeColors {
   pillText: string;
 }
 
+export function isValidHexColor(value?: string | null): boolean {
+  if (!value) return false;
+  return /^#[0-9A-Fa-f]{6}$/.test(value.trim());
+}
+
+export function normalizeHexColor(value?: string | null): string {
+  if (!value) return DEFAULT_PRIMARY_COLOR;
+  const trimmed = value.trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(trimmed)
+    ? trimmed.toUpperCase()
+    : DEFAULT_PRIMARY_COLOR;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = normalizeHexColor(hex).slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function getContrastTextColor(hex: string): string {
+  const clean = normalizeHexColor(hex).slice(1);
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+  return yiq >= 190 ? '#111827' : '#FFFFFF';
+}
+
 export const LIGHT_COLORS: ThemeColors = {
   background: '#FFFFFF',
   card: '#F8F9FA',
   border: '#E5E7EB',
   textPrimary: '#111827',
   textSecondary: '#6B7280',
-  primaryButtonBg: '#DC2626',
+  primaryColor: DEFAULT_PRIMARY_COLOR,
+  primaryTintBg: 'rgba(220, 38, 38, 0.12)',
+  primaryButtonBg: DEFAULT_PRIMARY_COLOR,
   primaryButtonText: '#FFFFFF',
-  activeTab: '#DC2626',
+  activeTab: DEFAULT_PRIMARY_COLOR,
   inactiveTab: '#6B7280',
   error: '#DC2626',
   errorBg: '#FEF2F2',
@@ -50,9 +95,11 @@ export const DARK_COLORS: ThemeColors = {
   border: '#2A2A2A',
   textPrimary: '#FFFFFF',
   textSecondary: '#A1A1AA',
-  primaryButtonBg: '#FFFFFF',
-  primaryButtonText: '#0D0D0D',
-  activeTab: '#FFFFFF',
+  primaryColor: DEFAULT_PRIMARY_COLOR,
+  primaryTintBg: 'rgba(220, 38, 38, 0.22)',
+  primaryButtonBg: DEFAULT_PRIMARY_COLOR,
+  primaryButtonText: '#FFFFFF',
+  activeTab: DEFAULT_PRIMARY_COLOR,
   inactiveTab: '#A1A1AA',
   error: '#DC2626',
   errorBg: '#2A1215',
@@ -65,6 +112,20 @@ export const DARK_COLORS: ThemeColors = {
   pillBg: '#262626',
   pillText: '#E4E4E7',
 };
+
+export function buildThemeColors(mode: ThemeMode, rawPrimaryColor?: string | null): ThemeColors {
+  const primaryColor = normalizeHexColor(rawPrimaryColor);
+  const onPrimary = getContrastTextColor(primaryColor);
+  const base = mode === 'dark' ? DARK_COLORS : LIGHT_COLORS;
+  return {
+    ...base,
+    primaryColor,
+    primaryTintBg: hexToRgba(primaryColor, mode === 'dark' ? 0.22 : 0.12),
+    primaryButtonBg: primaryColor,
+    primaryButtonText: onPrimary,
+    activeTab: primaryColor,
+  };
+}
 
 export const SPACING = {
   xs: 4,

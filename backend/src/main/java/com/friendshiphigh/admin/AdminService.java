@@ -26,6 +26,7 @@ import com.friendshiphigh.admin.AdminDtos.SchoolStudentItem;
 import com.friendshiphigh.admin.AdminDtos.SchoolSummaryItem;
 import com.friendshiphigh.admin.AdminDtos.SupportRequestItem;
 import com.friendshiphigh.admin.AdminDtos.UpdatePlatformSettingsRequest;
+import com.friendshiphigh.admin.AdminDtos.UpdateSchoolRequest;
 import com.friendshiphigh.audit.AuditService;
 import com.friendshiphigh.common.BadRequestException;
 import com.friendshiphigh.common.ConflictException;
@@ -159,11 +160,25 @@ public class AdminService {
                 throw new ConflictException("Email '" + headEmail + "' is already assigned to another account.");
             }
 
+            if ((request.latitude() == null) != (request.longitude() == null)) {
+                throw new BadRequestException("Provide both latitude and longitude together, or leave both blank.");
+            }
+            int radiusMeters = (request.geofenceRadiusMeters() != null && request.geofenceRadiusMeters() > 0)
+                    ? request.geofenceRadiusMeters()
+                    : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+            String primaryColor = (request.primaryColor() != null && !request.primaryColor().isBlank())
+                    ? request.primaryColor().trim().toUpperCase(Locale.ROOT)
+                    : School.DEFAULT_PRIMARY_COLOR;
+
             School savedSchool = schoolRepository.save(School.builder()
                     .name(schoolName)
                     .registrationNumber(regNum)
                     .schoolType(schoolType)
                     .location(request.location() != null && !request.location().isBlank() ? request.location().trim() : null)
+                    .latitude(request.latitude())
+                    .longitude(request.longitude())
+                    .geofenceRadiusMeters(radiusMeters)
+                    .primaryColor(primaryColor)
                     .status(initialStatus)
                     .maxUsers(request.maxUsers())
                     .build());
@@ -215,6 +230,10 @@ public class AdminService {
                     savedSchool.getRegistrationNumber(),
                     savedSchool.getSchoolType(),
                     savedSchool.getLocation(),
+                    savedSchool.getLatitude(),
+                    savedSchool.getLongitude(),
+                    savedSchool.getGeofenceRadiusMeters() != null ? savedSchool.getGeofenceRadiusMeters() : School.DEFAULT_GEOFENCE_RADIUS_METERS,
+                    savedSchool.getPrimaryColor() != null ? savedSchool.getPrimaryColor() : School.DEFAULT_PRIMARY_COLOR,
                     savedSchool.getStatus(),
                     savedSchool.getMaxUsers(),
                     headUser.getId(),
@@ -410,6 +429,67 @@ public class AdminService {
             }
 
             return new SchoolDetailResponse(summary, staffItems, studentItems);
+        });
+    }
+
+    @Transactional
+    public SchoolSummaryItem updateSchool(Long schoolId, UpdateSchoolRequest request, Long adminUserId) {
+        return TenantContext.runBypassingTenantFilter(() -> {
+            School school = schoolRepository.findById(schoolId)
+                    .orElseThrow(() -> new ResourceNotFoundException("School not found: " + schoolId));
+
+            if (request.name() != null && !request.name().isBlank()) {
+                school.setName(request.name().trim());
+            }
+            if (request.schoolType() != null && !request.schoolType().isBlank()) {
+                String st = request.schoolType().trim().toUpperCase(Locale.ROOT);
+                if (!VALID_SCHOOL_TYPES.contains(st)) {
+                    throw new BadRequestException("Unsupported schoolType '" + request.schoolType() + "'");
+                }
+                school.setSchoolType(st);
+            }
+            if (request.location() != null) {
+                school.setLocation(request.location().isBlank() ? null : request.location().trim());
+            }
+            if (request.latitude() != null || request.longitude() != null) {
+                if (request.latitude() == null || request.longitude() == null) {
+                    throw new BadRequestException("Provide both latitude and longitude together.");
+                }
+                school.setLatitude(request.latitude());
+                school.setLongitude(request.longitude());
+            }
+            if (request.geofenceRadiusMeters() != null) {
+                school.setGeofenceRadiusMeters(request.geofenceRadiusMeters());
+            }
+            if (request.primaryColor() != null && !request.primaryColor().isBlank()) {
+                school.setPrimaryColor(request.primaryColor().trim().toUpperCase(Locale.ROOT));
+            }
+            if (request.status() != null && !request.status().isBlank()) {
+                String nextStatus = request.status().trim().toUpperCase(Locale.ROOT);
+                if (!VALID_SCHOOL_STATUSES.contains(nextStatus)) {
+                    throw new BadRequestException("Unsupported school status: " + request.status());
+                }
+                school.setStatus(nextStatus);
+            }
+
+            School saved = schoolRepository.save(school);
+
+            Map<String, Object> audit = new LinkedHashMap<>();
+            audit.put("schoolName", saved.getName());
+            audit.put("primaryColor", saved.getPrimaryColor());
+            audit.put("geofenceRadiusMeters", saved.getGeofenceRadiusMeters());
+            if (saved.getLatitude() != null) audit.put("latitude", saved.getLatitude());
+            if (saved.getLongitude() != null) audit.put("longitude", saved.getLongitude());
+            audit.put("adminUserId", adminUserId);
+            auditService.log("SUPER_ADMIN_SCHOOL_UPDATED", "schools", saved.getId().toString(), audit);
+
+            List<User> schoolUsers = userRepository.findBySchoolIdOrderByFullNameAsc(schoolId);
+            long activeStudents = studentRepository.findBySchoolIdOrderByLastNameAscFirstNameAsc(schoolId)
+                    .stream().filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus())).count();
+            long openTickets = supportRequestRepository.findBySchoolIdOrderByCreatedAtDesc(schoolId)
+                    .stream().filter(r -> "OPEN".equalsIgnoreCase(r.getStatus())).count();
+
+            return buildSchoolSummary(saved, schoolUsers, activeStudents, openTickets);
         });
     }
 
@@ -952,6 +1032,10 @@ public class AdminService {
                 school.getRegistrationNumber(),
                 school.getSchoolType(),
                 school.getLocation(),
+                school.getLatitude(),
+                school.getLongitude(),
+                school.getGeofenceRadiusMeters() != null ? school.getGeofenceRadiusMeters() : School.DEFAULT_GEOFENCE_RADIUS_METERS,
+                school.getPrimaryColor() != null ? school.getPrimaryColor() : School.DEFAULT_PRIMARY_COLOR,
                 school.getStatus(),
                 school.getMaxUsers(),
                 primaryHead != null ? primaryHead.getId() : null,

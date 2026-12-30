@@ -116,7 +116,7 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
             {data && data.notifications.length > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: '#DC2626' }]} />
+              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
             ) : null}
           </Pressable>
         </View>
@@ -324,12 +324,12 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
                   styles.assemblyBtn,
                   {
                     backgroundColor: colors.card,
-                    borderColor: '#DC2626',
+                    borderColor: colors.primaryColor,
                     opacity: pressed ? 0.8 : 1,
                   },
                 ]}
               >
-                <Ionicons name="megaphone-outline" size={16} color="#DC2626" />
+                <Ionicons name="megaphone-outline" size={16} color={colors.primaryColor} />
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700', flex: 1 }]}>
                   Monday Assembly Report
                 </Text>

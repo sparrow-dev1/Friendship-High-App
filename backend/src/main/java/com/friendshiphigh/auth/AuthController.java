@@ -52,6 +52,10 @@ public class AuthController {
                 .roles(userDetails.getRoles())
                 .schoolId(userDetails.getSchoolId())
                 .schoolName(userDetails.getSchoolName())
+                .schoolPrimaryColor(userDetails.isSuperAdmin() ? "#DC2626" : userDetails.getSchoolPrimaryColor())
+                .schoolLatitude(userDetails.getSchoolLatitude())
+                .schoolLongitude(userDetails.getSchoolLongitude())
+                .geofenceRadiusMeters(userDetails.getGeofenceRadiusMeters())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
@@ -69,6 +73,10 @@ public class AuthController {
                 .permissions(currentUser.getPermissions())
                 .schoolId(currentUser.getSchoolId())
                 .schoolName(currentUser.getSchoolName())
+                .schoolPrimaryColor(currentUser.isSuperAdmin() ? "#DC2626" : currentUser.getSchoolPrimaryColor())
+                .schoolLatitude(currentUser.getSchoolLatitude())
+                .schoolLongitude(currentUser.getSchoolLongitude())
+                .geofenceRadiusMeters(currentUser.getGeofenceRadiusMeters())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("User profile retrieved", profile));

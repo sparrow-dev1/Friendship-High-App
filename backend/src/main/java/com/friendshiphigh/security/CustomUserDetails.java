@@ -21,6 +21,10 @@ public class CustomUserDetails implements UserDetails {
     private final Long schoolId;
     private final String schoolName;
     private final String schoolStatus;
+    private final String schoolPrimaryColor;
+    private final Double schoolLatitude;
+    private final Double schoolLongitude;
+    private final Integer geofenceRadiusMeters;
     private final String username;
     private final String email;
     private final String fullName;
@@ -40,6 +44,14 @@ public class CustomUserDetails implements UserDetails {
         this.schoolId = user.getSchoolId();
         this.schoolName = school != null ? school.getName() : null;
         this.schoolStatus = school != null ? school.getStatus() : null;
+        this.schoolPrimaryColor = (school != null && school.getPrimaryColor() != null)
+                ? school.getPrimaryColor()
+                : School.DEFAULT_PRIMARY_COLOR;
+        this.schoolLatitude = school != null ? school.getLatitude() : null;
+        this.schoolLongitude = school != null ? school.getLongitude() : null;
+        this.geofenceRadiusMeters = (school != null && school.getGeofenceRadiusMeters() != null)
+                ? school.getGeofenceRadiusMeters()
+                : School.DEFAULT_GEOFENCE_RADIUS_METERS;
         this.username = user.getUsername();
         this.email = user.getEmail();
         this.fullName = user.getFullName();

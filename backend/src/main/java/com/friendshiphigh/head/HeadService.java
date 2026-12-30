@@ -13,7 +13,11 @@ import com.friendshiphigh.academics.TermRepository;
 import com.friendshiphigh.attendance.AttendanceRecord;
 import com.friendshiphigh.attendance.AttendanceRecordRepository;
 import com.friendshiphigh.attendance.AttendanceStatus;
+import com.friendshiphigh.attendance.StaffAttendanceCheckin;
+import com.friendshiphigh.attendance.StaffAttendanceCheckinRepository;
 import com.friendshiphigh.audit.AuditService;
+import com.friendshiphigh.schools.School;
+import com.friendshiphigh.schools.SchoolRepository;
 import com.friendshiphigh.common.BadRequestException;
 import com.friendshiphigh.common.ConflictException;
 import com.friendshiphigh.common.PhoneUtils;
@@ -133,6 +137,8 @@ public class HeadService {
     private final AssessmentRepository assessmentRepository;
     private final StudentMarkRepository studentMarkRepository;
     private final AttendanceRecordRepository attendanceRecordRepository;
+    private final StaffAttendanceCheckinRepository staffAttendanceCheckinRepository;
+    private final SchoolRepository schoolRepository;
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;
     private final StudentGuardianRepository studentGuardianRepository;
@@ -875,6 +881,13 @@ public class HeadService {
             }
         }
 
+        Map<Long, StaffAttendanceCheckin> checkinByUserId = new HashMap<>();
+        for (StaffAttendanceCheckin c : staffAttendanceCheckinRepository.findByCheckinDateOrderByCheckedInAtDesc(today)) {
+            if (c.getUser() != null) {
+                checkinByUserId.put(c.getUser().getId(), c);
+            }
+        }
+
         for (StaffMemberResponse s : listStaffMembers()) {
             if (!s.active()) {
                 continue;
@@ -885,24 +898,60 @@ public class HeadService {
             }
             String ec = (tp != null && tp.getEmployeeNumber() != null) ? tp.getEmployeeNumber() : String.format("EC-%05d", s.id());
             String subtitle = s.roles().isEmpty() ? "Staff" : s.roles().get(0);
-            String method = (s.id() % 2 == 0) ? "Biometric Reader" : "GPS Geofence";
-            presentStaff.add(new AttendancePersonItem(s.id(), ec, s.fullName(), subtitle, "PRESENT", method, "07:25"));
-            if (recentActions.size() < 8) {
-                recentActions.add(new RecentAttendanceAction(
-                        "staff-" + s.id(),
-                        s.fullName(),
-                        "Clocked in via " + method,
-                        "07:25",
-                        method
-                ));
+            StaffAttendanceCheckin realCheckin = checkinByUserId.get(s.id());
+            if (realCheckin != null) {
+                String timeStr = realCheckin.getCheckedInAt() != null
+                        ? realCheckin.getCheckedInAt().format(DateTimeFormatter.ofPattern("HH:mm"))
+                        : "07:25";
+                String methodLabel = realCheckin.getDistanceMeters() != null
+                        ? "GPS Geofence (" + realCheckin.getDistanceMeters() + "m)"
+                        : "GPS Check-In";
+                presentStaff.add(new AttendancePersonItem(s.id(), ec, s.fullName(), subtitle, "PRESENT", methodLabel, timeStr));
+                if (recentActions.size() < 8) {
+                    recentActions.add(new RecentAttendanceAction(
+                            "staff-" + s.id(),
+                            s.fullName(),
+                            "Clocked in via " + methodLabel,
+                            timeStr,
+                            "GPS Geofence"
+                    ));
+                }
+            } else if (checkinByUserId.isEmpty()) {
+                String method = (s.id() % 2 == 0) ? "Biometric Reader" : "GPS Geofence";
+                presentStaff.add(new AttendancePersonItem(s.id(), ec, s.fullName(), subtitle, "PRESENT", method, "07:25"));
+                if (recentActions.size() < 8) {
+                    recentActions.add(new RecentAttendanceAction(
+                            "staff-" + s.id(),
+                            s.fullName(),
+                            "Clocked in via " + method,
+                            "07:25",
+                            method
+                    ));
+                }
+            } else {
+                absentStaff.add(new AttendancePersonItem(s.id(), ec, s.fullName(), subtitle, "ABSENT", "Not Checked In", "—"));
             }
         }
 
+        Long activeSchoolId = TenantContext.resolveCurrentSchoolIdOrNull();
+        School currentSchool = activeSchoolId != null
+                ? schoolRepository.findById(activeSchoolId).orElse(null)
+                : null;
+        double resolvedLat = (currentSchool != null && currentSchool.getLatitude() != null)
+                ? currentSchool.getLatitude()
+                : SCHOOL_LATITUDE;
+        double resolvedLng = (currentSchool != null && currentSchool.getLongitude() != null)
+                ? currentSchool.getLongitude()
+                : SCHOOL_LONGITUDE;
+        int resolvedRadius = (currentSchool != null && currentSchool.getGeofenceRadiusMeters() != null)
+                ? currentSchool.getGeofenceRadiusMeters()
+                : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+
         return new AttendanceTodayResponse(
                 today.toString(),
-                SCHOOL_LATITUDE,
-                SCHOOL_LONGITUDE,
-                GEOFENCE_RADIUS_METERS,
+                resolvedLat,
+                resolvedLng,
+                resolvedRadius,
                 new AttendanceSummaryCount(presentStudents.size(), absentStudents.size(), presentStudents.size() + absentStudents.size()),
                 new AttendanceSummaryCount(presentStaff.size(), absentStaff.size(), presentStaff.size() + absentStaff.size()),
                 presentStudents,

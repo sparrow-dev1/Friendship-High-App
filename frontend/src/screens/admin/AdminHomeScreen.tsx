@@ -126,13 +126,14 @@ export function AdminHomeScreen({ onOpenRequests, onOpenUsers }: AdminHomeScreen
                   styles.kpiCard,
                   {
                     backgroundColor: colors.card,
-                    borderColor: data.pendingPasswordResets > 0 ? '#DC2626' : colors.border,
+                    borderColor:
+                      data.pendingPasswordResets > 0 ? colors.primaryColor : colors.border,
                     opacity: pressed ? 0.85 : 1,
                   },
                 ]}
               >
                 <View style={styles.rowBetween}>
-                  <Ionicons name="key-outline" size={18} color="#DC2626" />
+                  <Ionicons name="key-outline" size={18} color={colors.primaryColor} />
                   <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                 </View>
                 <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
@@ -199,12 +200,19 @@ export function AdminHomeScreen({ onOpenRequests, onOpenUsers }: AdminHomeScreen
                 onPress={() => setRegisterModalVisible(true)}
                 style={({ pressed }) => [
                   styles.actionBtn,
-                  styles.redActionBtn,
-                  { opacity: pressed ? 0.85 : 1 },
+                  {
+                    backgroundColor: colors.primaryButtonBg,
+                    opacity: pressed ? 0.85 : 1,
+                  },
                 ]}
               >
-                <Ionicons name="add-circle-outline" size={18} color="#FFFFFF" />
-                <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                <Ionicons name="add-circle-outline" size={18} color={colors.primaryButtonText} />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: colors.primaryButtonText, fontWeight: '700' },
+                  ]}
+                >
                   + Register School
                 </Text>
               </Pressable>
@@ -283,7 +291,7 @@ export function AdminHomeScreen({ onOpenRequests, onOpenUsers }: AdminHomeScreen
                             style={[
                               TYPOGRAPHY.caption,
                               {
-                                color: isReset ? '#DC2626' : '#EA580C',
+                                color: isReset ? colors.primaryColor : '#EA580C',
                                 fontWeight: '700',
                               },
                             ]}

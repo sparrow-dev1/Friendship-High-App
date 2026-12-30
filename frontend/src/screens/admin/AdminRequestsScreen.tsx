@@ -223,10 +223,13 @@ export function AdminRequestsScreen({
           </View>
           <Pressable
             onPress={openCreateTicketModal}
-            style={({ pressed }) => [styles.redBtn, { opacity: pressed ? 0.85 : 1 }]}
+            style={({ pressed }) => [
+              styles.redBtn,
+              { backgroundColor: colors.primaryButtonBg, opacity: pressed ? 0.85 : 1 },
+            ]}
           >
-            <Ionicons name="add" size={17} color="#FFFFFF" />
-            <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+            <Ionicons name="add" size={17} color={colors.primaryButtonText} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
               Create Ticket
             </Text>
           </Pressable>
@@ -281,15 +284,15 @@ export function AdminRequestsScreen({
                 style={[
                   styles.filterPill,
                   {
-                    backgroundColor: active ? '#DC2626' : colors.card,
-                    borderColor: active ? '#DC2626' : colors.border,
+                    backgroundColor: active ? colors.primaryButtonBg : colors.card,
+                    borderColor: active ? colors.primaryButtonBg : colors.border,
                   },
                 ]}
               >
                 <Text
                   style={[
                     TYPOGRAPHY.caption,
-                    { color: active ? '#FFFFFF' : colors.textPrimary, fontWeight: '700' },
+                    { color: active ? colors.primaryButtonText : colors.textPrimary, fontWeight: '700' },
                   ]}
                 >
                   {pill.label}
@@ -406,15 +409,15 @@ export function AdminRequestsScreen({
                       onPress={() => openResolveModal(item)}
                       style={({ pressed }) => [
                         styles.redBtn,
-                        { opacity: pressed ? 0.85 : 1 },
+                        { backgroundColor: colors.primaryButtonBg, opacity: pressed ? 0.85 : 1 },
                       ]}
                     >
                       <Ionicons
                         name={isReset ? 'key-outline' : 'checkmark-circle-outline'}
                         size={16}
-                        color="#FFFFFF"
+                        color={colors.primaryButtonText}
                       />
-                      <Text style={[TYPOGRAPHY.caption, { color: '#FFFFFF', fontWeight: '700' }]}>
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
                         {isReset ? 'Approve Reset' : 'Mark Resolved'}
                       </Text>
                     </Pressable>

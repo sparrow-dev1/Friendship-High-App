@@ -662,7 +662,7 @@ export function DeputyHomeScreen({ onOpenFiles, onOpenAiPrompt }: DeputyHomeScre
           >
             <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
             {data && data.notifications.length > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: '#DC2626' }]} />
+              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
             ) : null}
           </Pressable>
         </View>

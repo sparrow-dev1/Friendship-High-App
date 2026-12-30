@@ -21,4 +21,8 @@ public class UserProfileResponse {
     private List<String> permissions;
     private Long schoolId;
     private String schoolName;
+    private String schoolPrimaryColor;
+    private Double schoolLatitude;
+    private Double schoolLongitude;
+    private Integer geofenceRadiusMeters;
 }

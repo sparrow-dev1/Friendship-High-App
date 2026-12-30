@@ -1,6 +1,7 @@
 package com.friendshiphigh.teacher.dto;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -197,6 +198,34 @@ public final class TeacherHodDtos {
             String subjectName,
             int marksSaved,
             String status
+    ) {
+    }
+
+    // ------------------------------------------------------------------ Teacher Geofenced GPS Attendance Check-In
+
+    public record TeacherCheckInRequest(
+            @NotNull(message = "latitude is required")
+            @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")
+            @DecimalMax(value = "90.0", message = "Latitude must be between -90 and 90")
+            Double latitude,
+            @NotNull(message = "longitude is required")
+            @DecimalMin(value = "-180.0", message = "Longitude must be between -180 and 180")
+            @DecimalMax(value = "180.0", message = "Longitude must be between -180 and 180")
+            Double longitude
+    ) {
+    }
+
+    public record TeacherCheckInResponse(
+            boolean checkedIn,
+            LocalDate checkinDate,
+            OffsetDateTime checkedInAt,
+            Integer distanceMeters,
+            int geofenceRadiusMeters,
+            boolean geofenceConfigured,
+            Double schoolLatitude,
+            Double schoolLongitude,
+            String warning,
+            String message
     ) {
     }
 
