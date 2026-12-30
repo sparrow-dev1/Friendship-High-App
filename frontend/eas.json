@@ -9,7 +9,8 @@
       "distribution": "internal",
       "environment": "development",
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1",
+        "EXPO_PUBLIC_BUILD_PROFILE": "development"
       }
     },
     "preview": {
@@ -19,7 +20,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1",
+        "EXPO_PUBLIC_BUILD_PROFILE": "preview"
       }
     },
     "production": {
@@ -29,7 +31,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://friendship-high-backend.onrender.com/api/v1",
+        "EXPO_PUBLIC_BUILD_PROFILE": "production"
       }
     }
   },

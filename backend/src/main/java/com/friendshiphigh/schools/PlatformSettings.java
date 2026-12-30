@@ -13,6 +13,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.OffsetDateTime;
+import java.util.Locale;
 
 @Entity
 @Table(name = "platform_settings")
@@ -35,6 +36,14 @@ public class PlatformSettings {
     @Column(name = "maintenance_banner", length = 500)
     private String maintenanceBanner;
 
+    @Builder.Default
+    @Column(name = "default_geofence_radius_meters", nullable = false)
+    private Integer defaultGeofenceRadiusMeters = School.DEFAULT_GEOFENCE_RADIUS_METERS;
+
+    @Builder.Default
+    @Column(name = "default_primary_color", nullable = false, length = 7)
+    private String defaultPrimaryColor = School.DEFAULT_PRIMARY_COLOR;
+
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
@@ -42,6 +51,14 @@ public class PlatformSettings {
     @PreUpdate
     protected void onSave() {
         if (this.id == null) this.id = 1L;
+        if (this.defaultGeofenceRadiusMeters == null || this.defaultGeofenceRadiusMeters <= 0) {
+            this.defaultGeofenceRadiusMeters = School.DEFAULT_GEOFENCE_RADIUS_METERS;
+        }
+        if (this.defaultPrimaryColor == null || this.defaultPrimaryColor.isBlank()) {
+            this.defaultPrimaryColor = School.DEFAULT_PRIMARY_COLOR;
+        } else {
+            this.defaultPrimaryColor = this.defaultPrimaryColor.trim().toUpperCase(Locale.ROOT);
+        }
         this.updatedAt = OffsetDateTime.now();
     }
 }

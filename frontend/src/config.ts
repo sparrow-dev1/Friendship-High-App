@@ -29,12 +29,15 @@ export function normalizeApiBaseUrl(url: string): string {
 }
 
 export function getApiBaseUrl(): string {
+  if (!__DEV__) {
+    return DEFAULT_API_BASE_URL;
+  }
   return currentApiBaseUrl;
 }
 
 export async function loadApiBaseUrl(): Promise<string> {
-  // In preview/production APK builds (!__DEV__), SettingsScreen hides the dev URL override,
-  // so always enforce DEFAULT_API_BASE_URL and ignore any stale SecureStore/auto-backup value.
+  // In preview/production APK & Web builds (!__DEV__), SettingsScreen hides the dev URL override,
+  // so always enforce DEFAULT_API_BASE_URL and ignore any stale SecureStore/localStorage value.
   if (!__DEV__) {
     currentApiBaseUrl = DEFAULT_API_BASE_URL;
     return currentApiBaseUrl;
@@ -51,6 +54,10 @@ export async function loadApiBaseUrl(): Promise<string> {
 }
 
 export async function saveApiBaseUrl(url: string): Promise<string> {
+  if (!__DEV__) {
+    currentApiBaseUrl = DEFAULT_API_BASE_URL;
+    return DEFAULT_API_BASE_URL;
+  }
   const normalized = normalizeApiBaseUrl(url);
   currentApiBaseUrl = normalized;
   await setStoredItem(API_URL_STORAGE_KEY, normalized);

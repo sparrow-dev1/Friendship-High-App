@@ -1,7 +1,10 @@
 package com.friendshiphigh.academics;
 
+import com.friendshiphigh.tenancy.TenantEntityListener;
+import com.friendshiphigh.tenancy.TenantScoped;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -16,6 +19,7 @@ import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.Filter;
 
 import java.time.LocalDate;
 
@@ -24,18 +28,23 @@ import java.time.LocalDate;
         name = "terms",
         uniqueConstraints = @UniqueConstraint(name = "uq_terms_year_name", columnNames = {"academic_year_id", "name"})
 )
+@EntityListeners(TenantEntityListener.class)
+@Filter(name = "tenantFilter", condition = "(:tenantSchoolId = -1 OR school_id = :tenantSchoolId)")
 @Getter
 @Setter
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
-public class Term {
+public class Term implements TenantScoped {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @EqualsAndHashCode.Include
     private Long id;
+
+    @Column(name = "school_id")
+    private Long schoolId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "academic_year_id", nullable = false)
@@ -53,4 +62,8 @@ public class Term {
     @Builder.Default
     @Column(name = "is_current", nullable = false)
     private boolean current = false;
+
+    @Builder.Default
+    @Column(name = "is_locked", nullable = false)
+    private boolean locked = false;
 }

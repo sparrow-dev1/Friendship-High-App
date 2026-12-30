@@ -3,6 +3,7 @@ package com.friendshiphigh.auth;
 import com.friendshiphigh.auth.PasswordResetService.ForgotPasswordRequest;
 import com.friendshiphigh.auth.PasswordResetService.ForgotPasswordResponse;
 import com.friendshiphigh.auth.PasswordResetService.ResetPasswordRequest;
+import com.friendshiphigh.auth.PasswordResetService.SelfChangePasswordRequest;
 import com.friendshiphigh.common.ApiResponse;
 import com.friendshiphigh.security.CustomUserDetails;
 import com.friendshiphigh.security.JwtAuthenticationFilter;
@@ -96,5 +97,13 @@ public class AuthController {
             @Valid @RequestBody ResetPasswordRequest request) {
         passwordResetService.confirmReset(request);
         return ResponseEntity.ok(ApiResponse.ok("Password has been reset. You can now sign in.", null));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<String>> changeOwnPassword(
+            @Valid @RequestBody SelfChangePasswordRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        String msg = passwordResetService.changeOwnPassword(currentUser.getId(), request);
+        return ResponseEntity.ok(ApiResponse.ok(msg, msg));
     }
 }

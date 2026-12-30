@@ -23,7 +23,20 @@ public final class TeacherHodDtos {
     public record DepartmentItem(
             Long id,
             String code,
-            String name
+            String name,
+            Long hodUserId,
+            String hodName
+    ) {
+        public DepartmentItem(Long id, String code, String name) {
+            this(id, code, name, null, null);
+        }
+    }
+
+    public record CreateDepartmentRequest(
+            @NotBlank(message = "Department name is required")
+            @Size(max = 100) String name,
+            @Size(max = 30) String code,
+            Long hodUserId
     ) {
     }
 

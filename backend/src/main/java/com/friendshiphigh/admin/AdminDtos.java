@@ -72,6 +72,7 @@ public final class AdminDtos {
     public record SchoolSummaryItem(
             Long id,
             String name,
+            String initials,
             String registrationNumber,
             String schoolType,
             String location,
@@ -98,6 +99,9 @@ public final class AdminDtos {
     public record RegisterSchoolRequest(
             @NotBlank(message = "School name is required")
             @Size(max = 180) String name,
+            @NotBlank(message = "School initials are required (e.g. FHS)")
+            @Pattern(regexp = "^[A-Za-z0-9]{2,10}$", message = "School initials must be 2–10 alphanumeric characters (e.g. FHS)")
+            String initials,
             @NotBlank(message = "Registration number is required")
             @Size(max = 60) String registrationNumber,
             @Size(max = 30) String schoolType,
@@ -127,6 +131,8 @@ public final class AdminDtos {
 
     public record UpdateSchoolRequest(
             @Size(max = 180) String name,
+            @Pattern(regexp = "^[A-Za-z0-9]{2,10}$", message = "School initials must be 2–10 alphanumeric characters (e.g. FHS)")
+            String initials,
             @Size(max = 30) String schoolType,
             @Size(max = 255) String location,
             @DecimalMin(value = "-90.0", message = "Latitude must be between -90 and 90")
@@ -227,6 +233,8 @@ public final class AdminDtos {
             boolean geminiConfigured,
             boolean maintenanceMode,
             String maintenanceBanner,
+            int defaultGeofenceRadiusMeters,
+            String defaultPrimaryColor,
             long activeSchools,
             long totalSchools,
             String serverTime
@@ -235,14 +243,19 @@ public final class AdminDtos {
 
     public record UpdatePlatformSettingsRequest(
             Boolean maintenanceMode,
-            @Size(max = 500) String maintenanceBanner
+            @Size(max = 500) String maintenanceBanner,
+            @Min(value = 10, message = "Default geofence radius must be at least 10 meters")
+            @Max(value = 10000, message = "Default geofence radius cannot exceed 10,000 meters")
+            Integer defaultGeofenceRadiusMeters,
+            @Pattern(regexp = "^#[0-9A-Fa-f]{6}$", message = "Default theme color must be a 6-digit hex color (#RRGGBB)")
+            String defaultPrimaryColor
     ) {
     }
 
     public record ChangeAdminPasswordRequest(
             @NotBlank(message = "Current password is required") String currentPassword,
             @NotBlank(message = "New password is required")
-            @Size(min = 6, max = 100, message = "New password must be at least 6 characters") String newPassword
+            @Size(min = 8, max = 100, message = "New password must be at least 8 characters") String newPassword
     ) {
     }
 

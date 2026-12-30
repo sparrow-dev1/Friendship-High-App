@@ -11,12 +11,14 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { academicsApi, headApi } from '../../api/endpoints';
+import { academicsApi, headApi, studentsApi } from '../../api/endpoints';
 import {
   SchoolClassResponse,
   StaffDirectoryItem,
   StaffEmploymentType,
 } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
+import { isHeadRole } from '../../auth/roleTabs';
 import { useTheme } from '../../theme/ThemeContext';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 
@@ -78,7 +80,13 @@ function SelectDropdown({
         >
           <ScrollView style={styles.dropdownScroll} nestedScrollEnabled>
             {options.length === 0 ? (
-              <Text style={[TYPOGRAPHY.caption, styles.dropdownEmpty, { color: colors.textSecondary }]}>
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  styles.dropdownEmpty,
+                  { color: colors.textSecondary },
+                ]}
+              >
                 No options available
               </Text>
             ) : (
@@ -133,12 +141,14 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
   const { colors } = useTheme();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [studentId, setStudentId] = useState('');
-  const [parentName, setParentName] = useState('');
-  const [parentPhone, setParentPhone] = useState('');
-  const [gender, setGender] = useState<'FEMALE' | 'MALE'>('FEMALE');
   const [classes, setClasses] = useState<SchoolClassResponse[]>([]);
   const [selectedClassId, setSelectedClassId] = useState<number | undefined>(undefined);
+  const [generatedStudentId, setGeneratedStudentId] = useState('');
+  const [loadingNextId, setLoadingNextId] = useState(false);
+  const [parentFirstName, setParentFirstName] = useState('');
+  const [parentLastName, setParentLastName] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
+  const [gender, setGender] = useState<'FEMALE' | 'MALE'>('FEMALE');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -153,30 +163,81 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
           setSelectedClassId(list[0].id);
         }
       })
-      .catch(() => {});
+      .catch(() => setClasses([]));
   }, [visible, selectedClassId]);
+
+  // Immediately fetch class-sequential auto-ID when Class selection changes
+  useEffect(() => {
+    if (!visible || selectedClassId === undefined) {
+      setGeneratedStudentId('');
+      return;
+    }
+    let active = true;
+    setLoadingNextId(true);
+    studentsApi
+      .getNextId(selectedClassId)
+      .then((res) => {
+        if (!active) return;
+        setGeneratedStudentId(res.studentId);
+      })
+      .catch(() => {
+        if (!active) return;
+        setGeneratedStudentId('');
+      })
+      .finally(() => {
+        if (active) setLoadingNextId(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [visible, selectedClassId]);
+
+  const classOptions = useMemo<DropdownOption[]>(
+    () =>
+      classes.map((c) => ({
+        value: String(c.id),
+        label: c.displayName,
+      })),
+    [classes]
+  );
 
   const handleSubmit = async () => {
     if (!firstName.trim() || !lastName.trim()) {
-      setError('Enter both first name and last name.');
+      setError('Enter both Student First Name and Surname.');
       return;
     }
+    if (!selectedClassId) {
+      setError('Select an active Class to auto-generate the Student ID.');
+      return;
+    }
+    if (!parentFirstName.trim() || !parentLastName.trim()) {
+      setError('Parent/Guardian First Name and Surname are mandatory.');
+      return;
+    }
+    const digits = parentPhone.replace(/\D/g, '');
+    if (digits.length < 7) {
+      setError('Enter a valid Parent/Guardian phone number (at least 7 digits).');
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     try {
       const created = await headApi.createStudent({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
-        studentId: studentId.trim() || undefined,
-        gender,
         classId: selectedClassId,
-        parentName: parentName.trim() || undefined,
-        parentPhone: parentPhone.trim() || undefined,
+        studentId: generatedStudentId || undefined,
+        gender,
+        parentFirstName: parentFirstName.trim(),
+        parentLastName: parentLastName.trim(),
+        parentName: `${parentFirstName.trim()} ${parentLastName.trim()}`,
+        parentPhone: parentPhone.trim(),
       });
       setFirstName('');
       setLastName('');
-      setStudentId('');
-      setParentName('');
+      setParentFirstName('');
+      setParentLastName('');
       setParentPhone('');
       onCreated(`Added student ${created.fullName} (${created.studentCode}).`);
       onClose();
@@ -194,126 +255,180 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <ScrollView contentContainerStyle={styles.modalScrollCenter} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.modalScrollCenter}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-              Add New Student
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                Add New Student
+              </Text>
+              <Pressable onPress={onClose} hitSlop={8}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
             {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
 
+            {/* 1. First Name */}
             <TextInput
               value={firstName}
               onChangeText={setFirstName}
-              placeholder="First name(s)"
+              placeholder="1. First Name *"
               placeholderTextColor={colors.textSecondary}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
+
+            {/* 2. Surname */}
             <TextInput
               value={lastName}
               onChangeText={setLastName}
-              placeholder="Surname"
+              placeholder="2. Surname *"
               placeholderTextColor={colors.textSecondary}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
+
+            {/* 3. Class Dropdown */}
+            <SelectDropdown
+              label="3. Class *"
+              value={selectedClassId !== undefined ? String(selectedClassId) : ''}
+              placeholder={
+                classes.length === 0
+                  ? 'No active classes found — create one in Manage School'
+                  : 'Select class'
+              }
+              options={classOptions}
+              onSelect={(val) => setSelectedClassId(Number(val))}
+            />
+
+            {/* 4. Student ID (READ-ONLY, Auto-Generated) */}
+            <View style={styles.section}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                4. Student ID (Auto-generated)
+              </Text>
+              <View
+                style={[
+                  styles.readOnlyIdBox,
+                  {
+                    backgroundColor: colors.background,
+                    borderColor: generatedStudentId ? colors.primaryColor : colors.border,
+                  },
+                ]}
+              >
+                <Ionicons name="id-card-outline" size={16} color={colors.primaryColor} />
+                <Text
+                  style={[
+                    TYPOGRAPHY.body,
+                    {
+                      color: generatedStudentId ? colors.textPrimary : colors.textSecondary,
+                      fontWeight: '700',
+                      letterSpacing: 0.6,
+                      flex: 1,
+                    },
+                  ]}
+                >
+                  {loadingNextId
+                    ? 'Generating ID...'
+                    : generatedStudentId || 'Select a class above to generate ID'}
+                </Text>
+                <View style={[styles.lockBadge, { backgroundColor: colors.pillBg }]}>
+                  <Text style={[styles.lockBadgeText, { color: colors.pillText }]}>AUTO</Text>
+                </View>
+              </View>
+            </View>
+
+            {/* 5. Parent/Guardian First Name (MANDATORY) */}
             <TextInput
-              value={studentId}
-              onChangeText={setStudentId}
-              placeholder="Student ID (optional — auto-generated if blank)"
+              value={parentFirstName}
+              onChangeText={setParentFirstName}
+              placeholder="5. Parent / Guardian First Name *"
               placeholderTextColor={colors.textSecondary}
-              autoCapitalize="characters"
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
+
+            {/* 6. Parent/Guardian Surname (MANDATORY) */}
             <TextInput
-              value={parentName}
-              onChangeText={setParentName}
-              placeholder="Parent / Guardian Name (optional)"
+              value={parentLastName}
+              onChangeText={setParentLastName}
+              placeholder="6. Parent / Guardian Surname *"
               placeholderTextColor={colors.textSecondary}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
+
+            {/* 7. Parent Phone (Required / Validated) */}
             <TextInput
               value={parentPhone}
               onChangeText={setParentPhone}
-              placeholder="Parent Phone Number (optional, e.g. 0771234567)"
+              placeholder="7. Parent Phone * (e.g. 0771234567)"
               placeholderTextColor={colors.textSecondary}
               keyboardType="phone-pad"
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
 
-          <View style={styles.row}>
-            {(['FEMALE', 'MALE'] as const).map((g) => {
-              const active = gender === g;
-              return (
-                <Pressable
-                  key={g}
-                  onPress={() => setGender(g)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: active ? colors.primaryButtonBg : colors.background,
-                      borderColor: active ? colors.primaryButtonBg : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
+            {/* Gender */}
+            <View style={styles.row}>
+              {(['FEMALE', 'MALE'] as const).map((g) => {
+                const active = gender === g;
+                return (
+                  <Pressable
+                    key={g}
+                    onPress={() => setGender(g)}
                     style={[
-                      TYPOGRAPHY.caption,
-                      { color: active ? colors.primaryButtonText : colors.textPrimary },
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                        borderColor: active ? colors.primaryButtonBg : colors.border,
+                      },
                     ]}
                   >
-                    {g === 'FEMALE' ? 'Female' : 'Male'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {classes.length > 0 ? (
-            <View style={styles.section}>
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>Assign Class</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
-                {classes.map((cls) => {
-                  const active = selectedClassId === cls.id;
-                  return (
-                    <Pressable
-                      key={cls.id}
-                      onPress={() => setSelectedClassId(cls.id)}
+                    <Text
                       style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? colors.primaryButtonBg : colors.background,
-                          borderColor: active ? colors.primaryButtonBg : colors.border,
-                        },
+                        TYPOGRAPHY.caption,
+                        { color: active ? colors.primaryButtonText : colors.textPrimary },
                       ]}
                     >
-                      <Text
-                        style={[
-                          TYPOGRAPHY.caption,
-                          { color: active ? colors.primaryButtonText : colors.textPrimary },
-                        ]}
-                      >
-                        {cls.displayName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
+                      {g === 'FEMALE' ? 'Female' : 'Male'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
-          ) : null}
 
             <View style={styles.row}>
               <Pressable
@@ -331,7 +446,7 @@ export function AddStudentModal({ visible, onClose, onCreated }: AddStudentModal
                   { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
                 ]}
               >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
                   {submitting ? 'Adding...' : 'Add Student'}
                 </Text>
               </Pressable>
@@ -380,20 +495,6 @@ const CONTRACT_DEPARTMENT_OPTIONS: DropdownOption[] = [
   { value: 'Non-Teaching', label: 'Non-Teaching' },
 ];
 
-const ADMIN_ROLE_OPTIONS: DropdownOption[] = [
-  { value: 'DEPUTY_HEAD', label: 'Deputy Head' },
-  { value: 'SENIOR_MASTER', label: 'Senior Master' },
-  { value: 'SENIOR_WOMAN', label: 'Senior Woman' },
-  { value: 'BURSAR', label: 'Accountant / Bursar' },
-  { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
-  { value: 'RECEPTIONIST', label: 'Receptionist' },
-];
-
-const TEACHING_ROLE_OPTIONS: DropdownOption[] = [
-  { value: 'TEACHER', label: 'Teacher' },
-  { value: 'HOD', label: 'Head of Department (HOD)' },
-];
-
 const NON_TEACHING_JOB_OPTIONS: DropdownOption[] = [
   { value: 'Guard', label: 'Security Guard' },
   { value: 'Groundsman', label: 'Groundsman' },
@@ -410,6 +511,9 @@ const EMPLOYMENT_TYPES: { value: StaffEmploymentType; label: string }[] = [
 
 export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProps) {
   const { colors } = useTheme();
+  const { user } = useAuth();
+  const actorIsHead = isHeadRole(user?.primaryRole);
+
   const [employmentType, setEmploymentType] = useState<StaffEmploymentType>('PERMANENT');
   const [title, setTitle] = useState('Mr');
   const [firstNames, setFirstNames] = useState('');
@@ -428,6 +532,31 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
 
   const isStudentTeacher = employmentType === 'STUDENT_TEACHER';
 
+  const teachingRoleOptions = useMemo<DropdownOption[]>(() => {
+    const base: DropdownOption[] = [
+      { value: 'TEACHER', label: 'Teacher (TEACHER)' },
+      { value: 'HOD', label: 'Head of Department (HOD)' },
+      { value: 'SENIOR_TEACHER', label: 'Senior Teacher (SENIOR_TEACHER)' },
+    ];
+    if (actorIsHead) {
+      base.push({ value: 'DEPUTY', label: 'Deputy Head (DEPUTY)' });
+    }
+    return base;
+  }, [actorIsHead]);
+
+  const adminRoleOptions = useMemo<DropdownOption[]>(() => {
+    const base: DropdownOption[] = [
+      { value: 'SENIOR_TEACHER', label: 'Senior Teacher' },
+      { value: 'BURSAR', label: 'Accountant / Bursar' },
+      { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
+      { value: 'RECEPTIONIST', label: 'Receptionist' },
+    ];
+    if (actorIsHead) {
+      base.unshift({ value: 'DEPUTY', label: 'Deputy Head' });
+    }
+    return base;
+  }, [actorIsHead]);
+
   useEffect(() => {
     if (!visible) return;
     setError(null);
@@ -445,17 +574,20 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
       if (department === 'Administration' || department === 'Non-Teaching') {
         setDepartment('Commercials');
       }
-      setRole('TEACHER');
+      if (!teachingRoleOptions.some((o) => o.value === role)) {
+        setRole('TEACHER');
+      }
     } else if (department === 'Administration') {
-      setRole('DEPUTY_HEAD');
+      if (!adminRoleOptions.some((o) => o.value === role)) {
+        setRole(actorIsHead ? 'DEPUTY' : 'SENIOR_TEACHER');
+      }
     } else if (department === 'Non-Teaching') {
       setRole('RECEPTIONIST');
-    } else {
+    } else if (!teachingRoleOptions.some((o) => o.value === role)) {
       setRole('TEACHER');
     }
-  }, [department, employmentType, isStudentTeacher]);
+  }, [department, employmentType, isStudentTeacher, actorIsHead, teachingRoleOptions, adminRoleOptions, role]);
 
-  // Mentor dropdown: active Teachers or HODs in the selected department
   const mentorOptions = useMemo<DropdownOption[]>(() => {
     const teachingCandidates = directoryStaff.filter((s) => {
       if (!s.active || s.status !== 'ACTIVE') return false;
@@ -516,8 +648,9 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
       setMentorStaffId('');
       setEmploymentType('PERMANENT');
       setDepartment('Commercials');
+      setRole('TEACHER');
       onCreated(
-        `Added ${created.fullName}. Login Phone: ${created.phoneNumber || phoneNumber.trim()} · Initial Password: Password123!`
+        `Added ${created.fullName} (${role}). Login Phone: ${created.phoneNumber || phoneNumber.trim()} · Initial Password: Password123!`
       );
       onClose();
     } catch (err) {
@@ -536,9 +669,14 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
           keyboardShouldPersistTaps="handled"
         >
           <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-              Add New Staff
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                Add New Staff
+              </Text>
+              <Pressable onPress={onClose} hitSlop={8}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
             {error ? <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>{error}</Text> : null}
 
             {/* Employment Type Toggle */}
@@ -575,16 +713,14 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               </View>
             </View>
 
-            {/* 1. Title Dropdown */}
             <SelectDropdown
               label="Title"
               value={title}
-              placeholder="Select title (Mr, Mrs, Sgt, Br...)"
+              placeholder="Select title"
               options={TITLE_OPTIONS}
               onSelect={setTitle}
             />
 
-            {/* 2. First Name(s) */}
             <TextInput
               value={firstNames}
               onChangeText={setFirstNames}
@@ -592,11 +728,14 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               placeholderTextColor={colors.textSecondary}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
 
-            {/* 3. Surname */}
             <TextInput
               value={surname}
               onChangeText={setSurname}
@@ -604,11 +743,14 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               placeholderTextColor={colors.textSecondary}
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
 
-            {/* 4. Phone Number (replaces EC Number for security) */}
             <TextInput
               value={phoneNumber}
               onChangeText={setPhoneNumber}
@@ -617,11 +759,14 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               keyboardType="phone-pad"
               style={[
                 styles.input,
-                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
               ]}
             />
 
-            {/* 5. Department Dropdown */}
             <SelectDropdown
               label="Department"
               value={department}
@@ -634,7 +779,6 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               onSelect={setDepartment}
             />
 
-            {/* 6. Subject / Role based on Department */}
             {isTeachingDepartment ? (
               <>
                 <TextInput
@@ -644,15 +788,19 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                   placeholderTextColor={colors.textSecondary}
                   style={[
                     styles.input,
-                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
                   ]}
                 />
                 {!isStudentTeacher ? (
                   <SelectDropdown
-                    label="Teaching Role"
+                    label="Staff Role"
                     value={role}
                     placeholder="Select role"
-                    options={TEACHING_ROLE_OPTIONS}
+                    options={teachingRoleOptions}
                     onSelect={setRole}
                   />
                 ) : null}
@@ -662,7 +810,7 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                 label="Administration Role"
                 value={role}
                 placeholder="Select role"
-                options={ADMIN_ROLE_OPTIONS}
+                options={adminRoleOptions}
                 onSelect={setRole}
               />
             ) : (
@@ -675,7 +823,6 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
               />
             )}
 
-            {/* Extra Student Teacher Fields */}
             {isStudentTeacher ? (
               <>
                 <TextInput
@@ -685,7 +832,11 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                   placeholderTextColor={colors.textSecondary}
                   style={[
                     styles.input,
-                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
                   ]}
                 />
                 <TextInput
@@ -695,7 +846,11 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                   placeholderTextColor={colors.textSecondary}
                   style={[
                     styles.input,
-                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
                   ]}
                 />
                 <SelectDropdown
@@ -724,7 +879,7 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                   { backgroundColor: colors.primaryButtonBg, opacity: submitting ? 0.6 : 1 },
                 ]}
               >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
                   {submitting ? 'Adding...' : 'Add Staff'}
                 </Text>
               </Pressable>
@@ -761,6 +916,12 @@ const styles = StyleSheet.create({
     gap: SPACING.sm,
     alignItems: 'center',
   },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+  },
   rowWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -776,6 +937,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md,
     paddingVertical: SPACING.sm + 2,
     fontSize: 14,
+  },
+  readOnlyIdBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
+  },
+  lockBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: RADII.full,
+  },
+  lockBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   dropdownTrigger: {
     flexDirection: 'row',

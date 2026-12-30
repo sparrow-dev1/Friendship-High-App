@@ -8,17 +8,29 @@ import com.friendshiphigh.head.dto.HeadDtos.AttendanceTodayResponse;
 import com.friendshiphigh.head.dto.HeadDtos.CreateFolderRequest;
 import com.friendshiphigh.head.dto.HeadDtos.CreateHeadStaffRequest;
 import com.friendshiphigh.head.dto.HeadDtos.CreateHeadStudentRequest;
+import com.friendshiphigh.head.dto.HeadDtos.CreateManagedTermRequest;
 import com.friendshiphigh.head.dto.HeadDtos.DeputyDashboardResponse;
 import com.friendshiphigh.head.dto.HeadDtos.DirectoryResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadDashboardResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadDocumentResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadFolderResponse;
+import com.friendshiphigh.head.dto.HeadDtos.HeadSchoolProfileResponse;
+import com.friendshiphigh.head.dto.HeadDtos.LateMarksFollowUpItem;
+import com.friendshiphigh.head.dto.HeadDtos.ManagedTermItem;
 import com.friendshiphigh.head.dto.HeadDtos.MarksProgressResponse;
+import com.friendshiphigh.head.dto.HeadDtos.SchoolTargetItem;
+import com.friendshiphigh.head.dto.HeadDtos.SchoolTargetsOverviewResponse;
+import com.friendshiphigh.head.dto.HeadDtos.SendStaffReminderRequest;
 import com.friendshiphigh.head.dto.HeadDtos.StaffDirectoryItem;
 import com.friendshiphigh.head.dto.HeadDtos.StaffMemberResponse;
+import com.friendshiphigh.head.dto.HeadDtos.StaffPerformanceItem;
+import com.friendshiphigh.head.dto.HeadDtos.StaffReminderResponse;
 import com.friendshiphigh.head.dto.HeadDtos.StudentDirectoryItem;
+import com.friendshiphigh.head.dto.HeadDtos.ToggleTermLockRequest;
+import com.friendshiphigh.head.dto.HeadDtos.UpdateHeadSchoolProfileRequest;
 import com.friendshiphigh.head.dto.HeadDtos.UpdateStaffStatusRequest;
 import com.friendshiphigh.head.dto.HeadDtos.UpdateStudentStatusRequest;
+import com.friendshiphigh.head.dto.HeadDtos.UpsertSchoolTargetRequest;
 import com.friendshiphigh.security.CustomUserDetails;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -49,7 +61,7 @@ import java.util.List;
 public class HeadController {
 
     private static final String HEAD_ONLY = "hasRole('HEAD')";
-    private static final String HEAD_OR_DEPUTY = "hasAnyRole('HEAD', 'DEPUTY_HEAD')";
+    private static final String HEAD_OR_DEPUTY = "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY')";
 
     private final HeadService headService;
     private final PasswordResetService passwordResetService;
@@ -138,7 +150,7 @@ public class HeadController {
             @AuthenticationPrincipal CustomUserDetails currentUser) {
         return ResponseEntity.ok(ApiResponse.ok(
                 "Staff role updated",
-                headService.assignStaffRole(userId, request, currentUser.getId())
+                headService.assignStaffRole(userId, request, currentUser.getId(), isHead(currentUser))
         ));
     }
 
@@ -159,9 +171,9 @@ public class HeadController {
     }
 
     @GetMapping("/dashboard")
-    @PreAuthorize(HEAD_ONLY)
+    @PreAuthorize(HEAD_OR_DEPUTY)
     public ResponseEntity<ApiResponse<HeadDashboardResponse>> getDashboard() {
-        return ResponseEntity.ok(ApiResponse.ok("School Head dashboard retrieved", headService.getHeadDashboard()));
+        return ResponseEntity.ok(ApiResponse.ok("School dashboard retrieved", headService.getHeadDashboard()));
     }
 
     @GetMapping("/deputy-dashboard")
@@ -183,7 +195,7 @@ public class HeadController {
     }
 
     @PostMapping("/students")
-    @PreAuthorize(HEAD_ONLY)
+    @PreAuthorize(HEAD_OR_DEPUTY)
     public ResponseEntity<ApiResponse<StudentDirectoryItem>> createStudent(
             @Valid @RequestBody CreateHeadStudentRequest request,
             @AuthenticationPrincipal CustomUserDetails currentUser) {
@@ -197,7 +209,10 @@ public class HeadController {
             @Valid @RequestBody CreateHeadStaffRequest request,
             @AuthenticationPrincipal CustomUserDetails currentUser) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(ApiResponse.ok("Staff member added", headService.createStaffFromHead(request, currentUser.getId())));
+                .body(ApiResponse.ok(
+                        "Staff member added",
+                        headService.createStaffFromHead(request, currentUser.getId(), isHead(currentUser))
+                ));
     }
 
     @PatchMapping("/staff/{id}/status")
@@ -213,7 +228,7 @@ public class HeadController {
     }
 
     @PatchMapping("/students/{id}/status")
-    @PreAuthorize(HEAD_ONLY)
+    @PreAuthorize(HEAD_OR_DEPUTY)
     public ResponseEntity<ApiResponse<StudentDirectoryItem>> updateStudentStatus(
             @PathVariable Long id,
             @Valid @RequestBody UpdateStudentStatusRequest request,
@@ -221,6 +236,118 @@ public class HeadController {
         return ResponseEntity.ok(ApiResponse.ok(
                 "Student lifecycle status updated",
                 headService.updateStudentStatus(id, request, currentUser.getId())
+        ));
+    }
+
+    // ------------------------------------------------------------------ Dedicated Manage Staff (Performance & Reminders)
+
+    @GetMapping("/staff-performance")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<List<StaffPerformanceItem>>> getStaffPerformance() {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Staff performance overview retrieved",
+                headService.getStaffPerformance()
+        ));
+    }
+
+    @PostMapping("/staff/{userId}/remind")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<StaffReminderResponse>> sendStaffReminder(
+            @PathVariable Long userId,
+            @Valid @RequestBody SendStaffReminderRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(
+                        "Reminder sent to staff member",
+                        headService.sendStaffReminder(userId, request, currentUser.getId())
+                ));
+    }
+
+    // ------------------------------------------------------------------ Manage School (Terms, Targets, Late Marks)
+
+    @GetMapping("/terms")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<List<ManagedTermItem>>> listManagedTerms() {
+        return ResponseEntity.ok(ApiResponse.ok("Terms retrieved", headService.listManagedTerms()));
+    }
+
+    @PostMapping("/terms")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<ManagedTermItem>> createManagedTerm(
+            @Valid @RequestBody CreateManagedTermRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok("Term created", headService.createManagedTerm(request, currentUser.getId())));
+    }
+
+    @PatchMapping("/terms/{termId}/activate")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<ManagedTermItem>> activateManagedTerm(
+            @PathVariable Long termId,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Active term updated",
+                headService.activateManagedTerm(termId, currentUser.getId(), isHead(currentUser))
+        ));
+    }
+
+    @PatchMapping("/terms/{termId}/lock")
+    @PreAuthorize(HEAD_ONLY)
+    public ResponseEntity<ApiResponse<ManagedTermItem>> toggleTermLock(
+            @PathVariable Long termId,
+            @Valid @RequestBody ToggleTermLockRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                request.locked() ? "Term locked and closed" : "Term unlocked",
+                headService.toggleTermLock(termId, request.locked(), currentUser.getId())
+        ));
+    }
+
+    @GetMapping("/targets")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<SchoolTargetsOverviewResponse>> getSchoolTargets() {
+        return ResponseEntity.ok(ApiResponse.ok("School targets retrieved", headService.getSchoolTargets()));
+    }
+
+    @PutMapping("/targets")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<SchoolTargetItem>> upsertSchoolTarget(
+            @Valid @RequestBody UpsertSchoolTargetRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Academic targets saved",
+                headService.upsertSchoolTarget(request, currentUser.getId())
+        ));
+    }
+
+    @GetMapping("/late-marks")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<List<LateMarksFollowUpItem>>> getLateMarksFollowUps() {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Late marks follow-ups retrieved",
+                headService.getLateMarksFollowUps()
+        ));
+    }
+
+    // ------------------------------------------------------------------ School Profile & Active Term (Settings)
+
+    @GetMapping("/school-profile")
+    @PreAuthorize(HEAD_OR_DEPUTY)
+    public ResponseEntity<ApiResponse<HeadSchoolProfileResponse>> getSchoolProfile() {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "School profile retrieved",
+                headService.getSchoolProfile()
+        ));
+    }
+
+    @PatchMapping("/school-profile")
+    @PreAuthorize(HEAD_ONLY)
+    public ResponseEntity<ApiResponse<HeadSchoolProfileResponse>> updateSchoolProfile(
+            @Valid @RequestBody UpdateHeadSchoolProfileRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "School settings updated",
+                headService.updateSchoolProfile(request, currentUser.getId())
         ));
     }
 }

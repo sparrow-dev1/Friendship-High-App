@@ -6,6 +6,7 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.ClassStudentRow;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentReportRequest;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.DepartmentItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.DepartmentReportResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.HodAssessmentReviewItem;
@@ -41,14 +42,14 @@ import java.util.List;
 public class TeacherHodController {
 
     private static final String LEADERSHIP_ROLES =
-            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER', 'SENIOR_WOMAN')";
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN')";
     private static final String TEACHER_ROLES =
-            "hasAnyRole('TEACHER', 'HOD', 'SENIOR_MASTER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'HEAD')";
+            "hasAnyRole('TEACHER', 'HOD', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'DEPUTY', 'HEAD')";
     private static final String HOD_ROLES =
             "hasAnyRole('HOD', 'TEACHER')";
 
     private static final String STAFF_CHECKIN_ROLES =
-            "hasAnyRole('TEACHER', 'HOD', 'SENIOR_MASTER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'HEAD', 'ACCOUNTANT', 'BURSAR', 'ACCOUNTS_CLERK', 'RECEPTIONIST')";
+            "hasAnyRole('TEACHER', 'HOD', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'DEPUTY', 'HEAD', 'ACCOUNTANT', 'BURSAR', 'ACCOUNTS_CLERK', 'RECEPTIONIST')";
 
     private final TeacherHodService teacherHodService;
 
@@ -79,6 +80,18 @@ public class TeacherHodController {
     @PreAuthorize(LEADERSHIP_ROLES)
     public ResponseEntity<ApiResponse<List<DepartmentItem>>> listDepartments() {
         return ResponseEntity.ok(ApiResponse.ok("Departments retrieved", teacherHodService.listDepartments()));
+    }
+
+    @PostMapping("/leadership/departments")
+    @PreAuthorize(LEADERSHIP_ROLES)
+    public ResponseEntity<ApiResponse<DepartmentItem>> createDepartment(
+            @Valid @RequestBody CreateDepartmentRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(
+                        "Department created",
+                        teacherHodService.createDepartment(request, currentUser.getId())
+                ));
     }
 
     @PatchMapping("/leadership/staff/{id}/assign-hod")

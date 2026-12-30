@@ -1,5 +1,7 @@
 package com.friendshiphigh.admin;
 
+import com.friendshiphigh.academics.AcademicYear;
+import com.friendshiphigh.academics.AcademicYearRepository;
 import com.friendshiphigh.academics.Enrollment;
 import com.friendshiphigh.academics.EnrollmentRepository;
 import com.friendshiphigh.academics.TeacherProfile;
@@ -79,7 +81,7 @@ public class AdminService {
     private static final Set<String> PLATFORM_ROLES = Set.of("SUPER_ADMIN", "ADMIN");
     private static final Set<String> PORTAL_ROLES = Set.of("STUDENT", "PARENT");
     private static final List<String> ROLE_ORDER = List.of(
-            "HEAD", "DEPUTY_HEAD", "SENIOR_MASTER", "SENIOR_WOMAN", "HOD",
+            "HEAD", "DEPUTY_HEAD", "DEPUTY", "SENIOR_MASTER", "SENIOR_TEACHER", "SENIOR_WOMAN", "HOD",
             "ACCOUNTANT", "BURSAR", "ACCOUNTS_CLERK", "TEACHER", "RECEPTIONIST", "STUDENT", "PARENT"
     );
 
@@ -93,6 +95,7 @@ public class AdminService {
     private final TeacherProfileRepository teacherProfileRepository;
     private final StudentRepository studentRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final AcademicYearRepository academicYearRepository;
     private final TermRepository termRepository;
     private final DepartmentRepository departmentRepository;
     private final HeadFolderRepository headFolderRepository;
@@ -111,6 +114,12 @@ public class AdminService {
     public RegisterSchoolResponse registerSchool(RegisterSchoolRequest request, Long adminUserId) {
         return TenantContext.runBypassingTenantFilter(() -> {
             String schoolName = request.name().trim();
+            String schoolInitials = (request.initials() != null && !request.initials().isBlank())
+                    ? request.initials().trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "")
+                    : School.deriveInitialsFromName(schoolName);
+            if (schoolInitials.length() < 2 || schoolInitials.length() > 10) {
+                throw new BadRequestException("School initials must be 2–10 alphanumeric characters (e.g. FHS).");
+            }
             String regNum = request.registrationNumber().trim().toUpperCase(Locale.ROOT);
             if (schoolRepository.existsByRegistrationNumberIgnoreCase(regNum)) {
                 throw new ConflictException("A school with registration number '" + regNum + "' is already registered.");
@@ -163,15 +172,24 @@ public class AdminService {
             if ((request.latitude() == null) != (request.longitude() == null)) {
                 throw new BadRequestException("Provide both latitude and longitude together, or leave both blank.");
             }
+            PlatformSettings defaults = getOrCreatePlatformSettings();
+            int fallbackRadius = defaults.getDefaultGeofenceRadiusMeters() != null && defaults.getDefaultGeofenceRadiusMeters() > 0
+                    ? defaults.getDefaultGeofenceRadiusMeters()
+                    : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+            String fallbackColor = defaults.getDefaultPrimaryColor() != null && !defaults.getDefaultPrimaryColor().isBlank()
+                    ? defaults.getDefaultPrimaryColor().trim().toUpperCase(Locale.ROOT)
+                    : School.DEFAULT_PRIMARY_COLOR;
+
             int radiusMeters = (request.geofenceRadiusMeters() != null && request.geofenceRadiusMeters() > 0)
                     ? request.geofenceRadiusMeters()
-                    : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+                    : fallbackRadius;
             String primaryColor = (request.primaryColor() != null && !request.primaryColor().isBlank())
                     ? request.primaryColor().trim().toUpperCase(Locale.ROOT)
-                    : School.DEFAULT_PRIMARY_COLOR;
+                    : fallbackColor;
 
             School savedSchool = schoolRepository.save(School.builder()
                     .name(schoolName)
+                    .initials(schoolInitials)
                     .registrationNumber(regNum)
                     .schoolType(schoolType)
                     .location(request.location() != null && !request.location().isBlank() ? request.location().trim() : null)
@@ -227,6 +245,7 @@ public class AdminService {
             SchoolSummaryItem summary = new SchoolSummaryItem(
                     savedSchool.getId(),
                     savedSchool.getName(),
+                    savedSchool.getInitials(),
                     savedSchool.getRegistrationNumber(),
                     savedSchool.getSchoolType(),
                     savedSchool.getLocation(),
@@ -440,6 +459,13 @@ public class AdminService {
 
             if (request.name() != null && !request.name().isBlank()) {
                 school.setName(request.name().trim());
+            }
+            if (request.initials() != null && !request.initials().isBlank()) {
+                String cleanedInitials = request.initials().trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+                if (cleanedInitials.length() < 2 || cleanedInitials.length() > 10) {
+                    throw new BadRequestException("School initials must be 2–10 alphanumeric characters (e.g. FHS).");
+                }
+                school.setInitials(cleanedInitials);
             }
             if (request.schoolType() != null && !request.schoolType().isBlank()) {
                 String st = request.schoolType().trim().toUpperCase(Locale.ROOT);
@@ -903,6 +929,13 @@ public class AdminService {
             boolean paynowReady = paynowIntegrationId != null && !paynowIntegrationId.isBlank();
             boolean geminiReady = geminiApiKey != null && !geminiApiKey.isBlank();
 
+            int defaultRadius = settings.getDefaultGeofenceRadiusMeters() != null && settings.getDefaultGeofenceRadiusMeters() > 0
+                    ? settings.getDefaultGeofenceRadiusMeters()
+                    : School.DEFAULT_GEOFENCE_RADIUS_METERS;
+            String defaultColor = settings.getDefaultPrimaryColor() != null && !settings.getDefaultPrimaryColor().isBlank()
+                    ? settings.getDefaultPrimaryColor().trim().toUpperCase(Locale.ROOT)
+                    : School.DEFAULT_PRIMARY_COLOR;
+
             return new PlatformStatusResponse(
                     "UP",
                     "UP",
@@ -910,6 +943,8 @@ public class AdminService {
                     geminiReady,
                     settings.isMaintenanceMode(),
                     settings.getMaintenanceBanner(),
+                    defaultRadius,
+                    defaultColor,
                     activeSchools,
                     schools.size(),
                     Instant.now().toString()
@@ -932,10 +967,21 @@ public class AdminService {
         if (request.maintenanceBanner() != null) {
             settings.setMaintenanceBanner(request.maintenanceBanner().trim());
         }
+        if (request.defaultGeofenceRadiusMeters() != null) {
+            settings.setDefaultGeofenceRadiusMeters(request.defaultGeofenceRadiusMeters());
+        }
+        if (request.defaultPrimaryColor() != null && !request.defaultPrimaryColor().isBlank()) {
+            settings.setDefaultPrimaryColor(request.defaultPrimaryColor().trim().toUpperCase(Locale.ROOT));
+        }
         platformSettingsRepository.save(settings);
 
         auditService.log("SUPER_ADMIN_PLATFORM_SETTINGS_UPDATED", "platform_settings", "1",
-                Map.of("maintenanceMode", settings.isMaintenanceMode(), "adminUserId", adminUserId));
+                Map.of(
+                        "maintenanceMode", settings.isMaintenanceMode(),
+                        "defaultGeofenceRadiusMeters", settings.getDefaultGeofenceRadiusMeters(),
+                        "defaultPrimaryColor", settings.getDefaultPrimaryColor(),
+                        "adminUserId", adminUserId
+                ));
 
         return getPlatformStatus();
     }
@@ -981,6 +1027,25 @@ public class AdminService {
                     .build());
         }
         departmentRepository.saveAll(deptsToSave);
+
+        int currentYearNum = LocalDate.now().getYear();
+        AcademicYear starterYear = academicYearRepository.save(AcademicYear.builder()
+                .schoolId(schoolId)
+                .yearName(String.valueOf(currentYearNum))
+                .startDate(LocalDate.of(currentYearNum, 1, 1))
+                .endDate(LocalDate.of(currentYearNum, 12, 31))
+                .current(true)
+                .build());
+
+        termRepository.save(Term.builder()
+                .schoolId(schoolId)
+                .academicYear(starterYear)
+                .name("Term 1")
+                .startDate(LocalDate.of(currentYearNum, 1, 12))
+                .endDate(LocalDate.of(currentYearNum, 4, 10))
+                .current(true)
+                .locked(false)
+                .build());
 
         List<HeadFolder> foldersToSave = List.of(
                 HeadFolder.builder().schoolId(schoolId).name("Staff").description("Staff appointments, memos, and HR correspondence").scope("HEAD").readOnly(false).createdBy(headUser).build(),
@@ -1029,6 +1094,7 @@ public class AdminService {
         return new SchoolSummaryItem(
                 school.getId(),
                 school.getName(),
+                school.getInitials() != null ? school.getInitials() : School.deriveInitialsFromName(school.getName()),
                 school.getRegistrationNumber(),
                 school.getSchoolType(),
                 school.getLocation(),

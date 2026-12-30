@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from './src/auth/AuthContext';
-import { getTabsForRole, isSuperAdminRole, TabKey } from './src/auth/roleTabs';
+import { getTabsForRole, isHeadOrDeputyRole, isSuperAdminRole, TabKey } from './src/auth/roleTabs';
 import { BottomTabBar } from './src/components/BottomTabBar';
 import { BrandedSplashLoader } from './src/components/BrandedSplashLoader';
 import { AttendanceScreen } from './src/screens/academics/AttendanceScreen';
@@ -17,9 +17,9 @@ import { FeesScreen } from './src/screens/finance/FeesScreen';
 import { ReceiptsScreen } from './src/screens/finance/ReceiptsScreen';
 import { AiChatScreen } from './src/screens/head/AiChatScreen';
 import { ApprovalsScreen } from './src/screens/head/ApprovalsScreen';
-import { DeputyHomeScreen } from './src/screens/head/DeputyHomeScreen';
 import { FilesScreen } from './src/screens/head/FilesScreen';
 import { HeadHomeScreen } from './src/screens/head/HeadHomeScreen';
+import { ManageSchoolScreen, ManageSchoolSection } from './src/screens/head/ManageSchoolScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { FeeStatementScreen } from './src/screens/portal/FeeStatementScreen';
@@ -65,6 +65,7 @@ function AppShell() {
   const [adminRequestSchoolId, setAdminRequestSchoolId] = useState<number | null>(null);
   const [adminAutoCreateTicket, setAdminAutoCreateTicket] = useState(false);
   const [adminSelectedSchoolId, setAdminSelectedSchoolId] = useState<number | null>(null);
+  const [manageSchoolSection, setManageSchoolSection] = useState<ManageSchoolSection>('TERMS');
 
   const tabs = useMemo(
     () => (user ? getTabsForRole(user.primaryRole) : null),
@@ -106,12 +107,6 @@ function AppShell() {
     );
   }
 
-  const handleCreateReportFromHeadHome = () => {
-    setAiInitialPrompt(null);
-    setAiReportMode(true);
-    setActiveTab('AI');
-  };
-
   const handleOpenAiPromptFromHead = (prompt: string) => {
     setAiInitialPrompt(prompt);
     setAiReportMode(true);
@@ -144,23 +139,21 @@ function AppShell() {
             />
           );
         }
-        if (user.primaryRole === 'HEAD') {
+        if (isHeadOrDeputyRole(user.primaryRole)) {
           return (
             <HeadHomeScreen
-              onCreateReport={handleCreateReportFromHeadHome}
-              onOpenAiPrompt={handleOpenAiPromptFromHead}
+              onOpenLateMarksFollowUp={() => {
+                setManageSchoolSection('LATE_MARKS');
+                setActiveTab('MANAGE_SCHOOL');
+              }}
             />
           );
         }
-        if (user.primaryRole === 'DEPUTY_HEAD') {
-          return (
-            <DeputyHomeScreen
-              onOpenFiles={() => setActiveTab('FILES')}
-              onOpenAiPrompt={handleOpenAiPromptFromHead}
-            />
-          );
-        }
-        if (user.primaryRole === 'SENIOR_MASTER' || user.primaryRole === 'SENIOR_WOMAN') {
+        if (
+          user.primaryRole === 'SENIOR_MASTER' ||
+          user.primaryRole === 'SENIOR_TEACHER' ||
+          user.primaryRole === 'SENIOR_WOMAN'
+        ) {
           return (
             <SeniorMasterHomeScreen
               onOpenManageClasses={() => setActiveTab('MANAGE_CLASSES')}
@@ -210,6 +203,8 @@ function AppShell() {
           return <StudentHomeScreen onPayFees={() => setActiveTab('PORTAL_FEES')} />;
         }
         return <HomeScreen />;
+      case 'MANAGE_SCHOOL':
+        return <ManageSchoolScreen initialSection={manageSchoolSection} />;
       case 'MANAGE_CLASSES':
         return <ManageClassesScreen />;
       case 'TIMETABLE':

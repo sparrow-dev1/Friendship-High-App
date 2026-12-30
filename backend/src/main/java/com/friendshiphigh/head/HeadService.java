@@ -1,5 +1,7 @@
 package com.friendshiphigh.head;
 
+import com.friendshiphigh.academics.AcademicYear;
+import com.friendshiphigh.academics.AcademicYearRepository;
 import com.friendshiphigh.academics.Enrollment;
 import com.friendshiphigh.academics.EnrollmentRepository;
 import com.friendshiphigh.academics.SchoolClass;
@@ -32,6 +34,7 @@ import com.friendshiphigh.head.dto.HeadDtos.ClassRegisterStatusItem;
 import com.friendshiphigh.head.dto.HeadDtos.CreateFolderRequest;
 import com.friendshiphigh.head.dto.HeadDtos.CreateHeadStaffRequest;
 import com.friendshiphigh.head.dto.HeadDtos.CreateHeadStudentRequest;
+import com.friendshiphigh.head.dto.HeadDtos.CreateManagedTermRequest;
 import com.friendshiphigh.head.dto.HeadDtos.DeputyDashboardResponse;
 import com.friendshiphigh.head.dto.HeadDtos.DirectoryResponse;
 import com.friendshiphigh.head.dto.HeadDtos.FormProgressGroup;
@@ -39,28 +42,44 @@ import com.friendshiphigh.head.dto.HeadDtos.HeadDashboardResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadDocumentResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadFolderResponse;
 import com.friendshiphigh.head.dto.HeadDtos.HeadNotificationItem;
+import com.friendshiphigh.head.dto.HeadDtos.HeadSchoolProfileResponse;
+import com.friendshiphigh.head.dto.HeadDtos.LateMarksFollowUpItem;
+import com.friendshiphigh.head.dto.HeadDtos.ManagedTermItem;
 import com.friendshiphigh.head.dto.HeadDtos.MarksProgressResponse;
 import com.friendshiphigh.head.dto.HeadDtos.RecentAttendanceAction;
+import com.friendshiphigh.head.dto.HeadDtos.SchoolTargetItem;
+import com.friendshiphigh.head.dto.HeadDtos.SchoolTargetsOverviewResponse;
+import com.friendshiphigh.head.dto.HeadDtos.SendStaffReminderRequest;
 import com.friendshiphigh.head.dto.HeadDtos.StaffDirectoryItem;
 import com.friendshiphigh.head.dto.HeadDtos.StaffMemberResponse;
+import com.friendshiphigh.head.dto.HeadDtos.StaffPerformanceItem;
+import com.friendshiphigh.head.dto.HeadDtos.StaffReminderResponse;
 import com.friendshiphigh.head.dto.HeadDtos.StudentDirectoryItem;
 import com.friendshiphigh.head.dto.HeadDtos.SubjectMarksProgressItem;
+import com.friendshiphigh.head.dto.HeadDtos.UpdateHeadSchoolProfileRequest;
 import com.friendshiphigh.head.dto.HeadDtos.UpdateStaffStatusRequest;
 import com.friendshiphigh.head.dto.HeadDtos.UpdateStudentStatusRequest;
+import com.friendshiphigh.head.dto.HeadDtos.UpsertSchoolTargetRequest;
 import com.friendshiphigh.head.dto.HeadDtos.WeightedProgressComponent;
 import com.friendshiphigh.marks.Assessment;
 import com.friendshiphigh.marks.AssessmentRepository;
+import com.friendshiphigh.marks.AssessmentStatus;
 import com.friendshiphigh.marks.AssessmentType;
 import com.friendshiphigh.marks.StudentMark;
 import com.friendshiphigh.marks.StudentMarkRepository;
 import com.friendshiphigh.parents.Parent;
 import com.friendshiphigh.parents.ParentRepository;
+import com.friendshiphigh.seniormaster.ExerciseTarget;
+import com.friendshiphigh.seniormaster.ExerciseTargetRepository;
 import com.friendshiphigh.seniormaster.SeniorMasterService;
+import com.friendshiphigh.seniormaster.TimetableSlot;
+import com.friendshiphigh.seniormaster.TimetableSlotRepository;
 import com.friendshiphigh.students.Student;
 import com.friendshiphigh.students.StudentGuardian;
 import com.friendshiphigh.students.StudentGuardianId;
 import com.friendshiphigh.students.StudentGuardianRepository;
 import com.friendshiphigh.students.StudentRepository;
+import com.friendshiphigh.students.StudentService;
 import com.friendshiphigh.tenancy.TenantContext;
 import com.friendshiphigh.users.Role;
 import com.friendshiphigh.users.RoleRepository;
@@ -106,11 +125,18 @@ public class HeadService {
     public static final Set<String> ASSIGNABLE_LEADERSHIP_ROLES = Set.of(
             "HEAD",
             "DEPUTY_HEAD",
+            "DEPUTY",
             "SENIOR_MASTER",
+            "SENIOR_TEACHER",
+            "SENIOR_WOMAN",
+            "HOD",
+            "TEACHER",
             "ACCOUNTANT",
             "BURSAR",
             "ACCOUNTS_CLERK"
     );
+
+    private static final Set<String> DEPUTY_ROLES = Set.of("DEPUTY_HEAD", "DEPUTY");
 
     private static final Set<String> PORTAL_ONLY_ROLES = Set.of("PARENT", "STUDENT");
     private static final Set<String> PLATFORM_ADMIN_ROLES = Set.of("SUPER_ADMIN", "ADMIN");
@@ -131,6 +157,7 @@ public class HeadService {
     private final HeadDocumentRepository headDocumentRepository;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final AcademicYearRepository academicYearRepository;
     private final TermRepository termRepository;
     private final SchoolClassRepository schoolClassRepository;
     private final EnrollmentRepository enrollmentRepository;
@@ -139,7 +166,12 @@ public class HeadService {
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final StaffAttendanceCheckinRepository staffAttendanceCheckinRepository;
     private final SchoolRepository schoolRepository;
+    private final SchoolTargetRepository schoolTargetRepository;
+    private final StaffReminderRepository staffReminderRepository;
+    private final ExerciseTargetRepository exerciseTargetRepository;
+    private final TimetableSlotRepository timetableSlotRepository;
     private final StudentRepository studentRepository;
+    private final StudentService studentService;
     private final ParentRepository parentRepository;
     private final StudentGuardianRepository studentGuardianRepository;
     private final TeacherProfileRepository teacherProfileRepository;
@@ -370,27 +402,37 @@ public class HeadService {
     }
 
     @Transactional
-    public StaffMemberResponse assignStaffRole(Long userId, AssignStaffRoleRequest request, Long actorUserId) {
-        String normalizedRole = request.role().trim().toUpperCase(Locale.ROOT);
+    public StaffMemberResponse assignStaffRole(
+            Long userId, AssignStaffRoleRequest request, Long actorUserId, boolean actorIsHead) {
+        String normalizedRole = normalizeStaffRoleName(request.role());
         if (!ASSIGNABLE_LEADERSHIP_ROLES.contains(normalizedRole)) {
             throw new BadRequestException("Unsupported role '" + request.role()
-                    + "'. Allowed roles: DEPUTY_HEAD, SENIOR_MASTER, BURSAR, ACCOUNTS_CLERK");
+                    + "'. Allowed roles: DEPUTY, SENIOR_TEACHER, HOD, TEACHER, BURSAR, ACCOUNTS_CLERK");
+        }
+        if ("HEAD".equals(normalizedRole)) {
+            throw new AccessDeniedException("School Head role is managed by the System Administrator.");
         }
 
         User target = userRepository.findWithRolesById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Staff user not found: " + userId));
 
         if (target.getId().equals(actorUserId)) {
-            throw new BadRequestException("You cannot reassign your own HEAD role");
+            throw new BadRequestException("You cannot reassign your own role");
         }
 
-        Role targetRole = roleRepository.findByName(normalizedRole)
-                .orElseThrow(() -> new ResourceNotFoundException("Role not found in database: " + normalizedRole));
+        boolean targetCurrentlyDeputy = target.getRoles().stream()
+                .map(Role::getName)
+                .anyMatch(DEPUTY_ROLES::contains);
+        if (!actorIsHead && (DEPUTY_ROLES.contains(normalizedRole) || targetCurrentlyDeputy)) {
+            throw new AccessDeniedException("Only the School Head can assign or remove the Deputy Head role.");
+        }
+
+        Role targetRole = resolveOrCreateRole(normalizedRole);
 
         List<String> previousRoles = target.getRoles().stream().map(Role::getName).sorted().toList();
 
-        // Replace any previous assignable leadership/accounts role so staff hold one primary leadership designation
-        target.getRoles().removeIf(r -> ASSIGNABLE_LEADERSHIP_ROLES.contains(r.getName()));
+        // Replace any previous assignable leadership/accounts role so staff hold one primary designation
+        target.getRoles().removeIf(r -> ASSIGNABLE_LEADERSHIP_ROLES.contains(r.getName()) && !"HEAD".equals(r.getName()));
         target.getRoles().add(targetRole);
         User saved = userRepository.save(target);
 
@@ -398,7 +440,7 @@ public class HeadService {
         audit.put("targetUserId", saved.getId());
         audit.put("targetUsername", saved.getUsername());
         audit.put("previousRoles", previousRoles);
-        audit.put("assignedRole", normalizedRole);
+        audit.put("assignedRole", targetRole.getName());
         auditService.log("HEAD_STAFF_ROLE_ASSIGNED", "users", saved.getId().toString(), audit);
 
         return toStaffResponse(saved);
@@ -560,6 +602,10 @@ public class HeadService {
         int attendancePct = 90;
 
         Map<Long, Integer> classProgressMap = new HashMap<>();
+        Map<Long, Integer> classPassRateMap = new HashMap<>();
+        Map<Long, Integer> classAttendanceMap = new HashMap<>();
+        Map<Long, Integer> classExerciseMap = new HashMap<>();
+        Map<Long, Integer> classBehaviourMap = new HashMap<>();
 
         if (termOpt.isPresent()) {
             Term term = termOpt.get();
@@ -571,13 +617,26 @@ public class HeadService {
             if (!termEnrollments.isEmpty()) {
                 studentTotal = termEnrollments.size();
                 List<Long> enrollmentIds = termEnrollments.stream().map(Enrollment::getId).toList();
+                Map<Long, Long> classIdByEnrollmentId = new HashMap<>();
+                Map<Long, Integer> enrolledByClassId = new HashMap<>();
+                for (Enrollment e : termEnrollments) {
+                    if (e.getSchoolClass() != null) {
+                        classIdByEnrollmentId.put(e.getId(), e.getSchoolClass().getId());
+                        enrolledByClassId.merge(e.getSchoolClass().getId(), 1, Integer::sum);
+                    }
+                }
+
                 List<AttendanceRecord> todayRecords = attendanceRecordRepository
                         .findByEnrollmentIdInAndAttendanceDate(enrollmentIds, today);
+                Map<Long, int[]> classTodayAtt = new HashMap<>();
                 for (AttendanceRecord r : todayRecords) {
+                    Long cid = classIdByEnrollmentId.get(r.getEnrollment().getId());
                     if (r.getStatus() == AttendanceStatus.ABSENT) {
                         studentAbsent++;
+                        if (cid != null) classTodayAtt.computeIfAbsent(cid, k -> new int[2])[1]++;
                     } else {
                         studentPresent++;
+                        if (cid != null) classTodayAtt.computeIfAbsent(cid, k -> new int[2])[0]++;
                     }
                 }
                 if (todayRecords.isEmpty()) {
@@ -587,6 +646,19 @@ public class HeadService {
                     studentAbsent = Math.max(studentAbsent, studentTotal - studentPresent);
                 }
                 attendancePct = computePct(studentPresent, studentTotal);
+
+                for (SchoolClass cls : activeClasses) {
+                    int enrolled = enrolledByClassId.getOrDefault(cls.getId(), 0);
+                    int[] counts = classTodayAtt.get(cls.getId());
+                    if (counts != null && (counts[0] + counts[1]) > 0) {
+                        int att = computePct(counts[0], Math.max(enrolled, counts[0] + counts[1]));
+                        classAttendanceMap.put(cls.getId(), att);
+                        classBehaviourMap.put(cls.getId(), att);
+                    } else if (enrolled > 0) {
+                        classAttendanceMap.put(cls.getId(), attendancePct);
+                        classBehaviourMap.put(cls.getId(), attendancePct);
+                    }
+                }
             }
 
             List<Assessment> termAssessments = assessmentRepository.findByTermIdOrderByCreatedAtDesc(term.getId());
@@ -596,15 +668,19 @@ public class HeadService {
                 long passing = 0;
                 long graded = 0;
                 Map<Long, long[]> classScores = new HashMap<>();
+                Map<Long, long[]> classPasses = new HashMap<>();
                 for (StudentMark m : allMarks) {
                     if (!m.isAbsent() && m.getRawScore() != null && m.getAssessment().getMaxScore() != null
                             && m.getAssessment().getMaxScore().compareTo(BigDecimal.ZERO) > 0) {
                         double pct = m.getRawScore().doubleValue() * 100.0 / m.getAssessment().getMaxScore().doubleValue();
                         graded++;
+                        Long cid = m.getAssessment().getSchoolClass().getId();
+                        long[] passAcc = classPasses.computeIfAbsent(cid, k -> new long[2]);
+                        passAcc[1] += 1;
                         if (pct >= 50.0) {
                             passing++;
+                            passAcc[0] += 1;
                         }
-                        Long cid = m.getAssessment().getSchoolClass().getId();
                         long[] acc = classScores.computeIfAbsent(cid, k -> new long[2]);
                         acc[0] += Math.round(pct);
                         acc[1] += 1;
@@ -617,17 +693,27 @@ public class HeadService {
                     classProgressMap.put(entry.getKey(),
                             (int) Math.min(100L, Math.round(entry.getValue()[0] / (double) entry.getValue()[1])));
                 }
+                for (Map.Entry<Long, long[]> entry : classPasses.entrySet()) {
+                    classPassRateMap.put(entry.getKey(), computePct(entry.getValue()[0], entry.getValue()[1]));
+                }
             }
         }
 
-        // Fill per-class progress from marksProgress breakdown if not already computed from raw scores
+        // Fill per-class progress & exercise completion from marksProgress breakdown
         Map<Long, List<Integer>> classBreakdownPcts = new HashMap<>();
+        Map<Long, List<Integer>> classExPcts = new HashMap<>();
         for (SubjectMarksProgressItem item : marksProgress.breakdown()) {
             classBreakdownPcts.computeIfAbsent(item.classId(), k -> new ArrayList<>()).add(item.overallCompletionPct());
+            classExPcts.computeIfAbsent(item.classId(), k -> new ArrayList<>()).add(item.exerciseCompletionPct());
         }
         for (Map.Entry<Long, List<Integer>> entry : classBreakdownPcts.entrySet()) {
-            classProgressMap.putIfAbsent(entry.getKey(),
-                    (int) Math.round(entry.getValue().stream().mapToInt(Integer::intValue).average().orElse(0)));
+            int avg = (int) Math.round(entry.getValue().stream().mapToInt(Integer::intValue).average().orElse(0));
+            classProgressMap.putIfAbsent(entry.getKey(), avg);
+            classPassRateMap.putIfAbsent(entry.getKey(), avg);
+        }
+        for (Map.Entry<Long, List<Integer>> entry : classExPcts.entrySet()) {
+            int avgEx = (int) Math.round(entry.getValue().stream().mapToInt(Integer::intValue).average().orElse(0));
+            classExerciseMap.put(entry.getKey(), avgEx);
         }
 
         // Sync HEAD "Exercises %" directly from Senior Master's live (actual / target) * 100 formula
@@ -646,14 +732,38 @@ public class HeadService {
                 new WeightedProgressComponent("BEHAVIOUR", "Student Behaviour", behaviourPct, 20, "Recorded by Subject Teacher", true)
         );
 
-        // Group active classes by Form (Form 1 .. Form 6)
+        // Group active classes by Form (Form 1 .. Form 6) AND build per-metric horizontal bar lists
         Map<Integer, List<ClassProgressBarItem>> byForm = new LinkedHashMap<>();
+        List<ClassProgressBarItem> passRateBars = new ArrayList<>();
+        List<ClassProgressBarItem> attendanceBars = new ArrayList<>();
+        List<ClassProgressBarItem> exerciseBars = new ArrayList<>();
+        List<ClassProgressBarItem> behaviourBars = new ArrayList<>();
+
         for (SchoolClass cls : activeClasses) {
             int pct = classProgressMap.getOrDefault(cls.getId(), 0);
             String shortLabel = cls.getFormLevel() + cls.getStreamName().trim();
             byForm.computeIfAbsent(cls.getFormLevel(), k -> new ArrayList<>())
                     .add(new ClassProgressBarItem(cls.getId(), cls.getDisplayName(), shortLabel, cls.getFormLevel(), pct));
+
+            passRateBars.add(new ClassProgressBarItem(
+                    cls.getId(), cls.getDisplayName(), shortLabel, cls.getFormLevel(),
+                    classPassRateMap.getOrDefault(cls.getId(), studentTotal > 0 ? passRatePct : 0)));
+            attendanceBars.add(new ClassProgressBarItem(
+                    cls.getId(), cls.getDisplayName(), shortLabel, cls.getFormLevel(),
+                    classAttendanceMap.getOrDefault(cls.getId(), studentTotal > 0 ? attendancePct : 0)));
+            exerciseBars.add(new ClassProgressBarItem(
+                    cls.getId(), cls.getDisplayName(), shortLabel, cls.getFormLevel(),
+                    classExerciseMap.getOrDefault(cls.getId(), exercisePct)));
+            behaviourBars.add(new ClassProgressBarItem(
+                    cls.getId(), cls.getDisplayName(), shortLabel, cls.getFormLevel(),
+                    classBehaviourMap.getOrDefault(cls.getId(), behaviourPct)));
         }
+
+        Map<String, List<ClassProgressBarItem>> metricBreakdowns = new LinkedHashMap<>();
+        metricBreakdowns.put("PASS_RATE", passRateBars);
+        metricBreakdowns.put("ATTENDANCE", attendanceBars);
+        metricBreakdowns.put("EXERCISES", exerciseBars);
+        metricBreakdowns.put("BEHAVIOUR", behaviourBars);
 
         List<FormProgressGroup> formGroups = byForm.entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -663,6 +773,13 @@ public class HeadService {
         int activeStaffCount = (int) staffList.stream().filter(StaffMemberResponse::active).count();
         int staffPresent = activeStaffCount;
         int staffAbsent = 0;
+
+        int lateMarksCount = getLateMarksFollowUps().size();
+        SchoolTarget defaultTarget = schoolTargetRepository.findFirstBySchoolClassIsNullOrderByIdAsc()
+                .orElse(null);
+        int passRateTarget = defaultTarget != null ? defaultTarget.getPassRateTargetPct() : 70;
+        int attendanceTarget = defaultTarget != null ? defaultTarget.getAttendanceTargetPct() : 90;
+        int exerciseTarget = defaultTarget != null ? defaultTarget.getExerciseTargetPct() : 80;
 
         List<HeadNotificationItem> notifications = List.of(
                 new HeadNotificationItem(
@@ -680,10 +797,12 @@ public class HeadService {
                         marksProgress.termName()
                 ),
                 new HeadNotificationItem(
-                        "notif-files",
-                        "Filing Cabinet Ready",
-                        headFolderRepository.count() + " folders active in Headmaster Files.",
-                        "FILES",
+                        "notif-late-marks",
+                        "Late Marks & Follow-ups",
+                        lateMarksCount > 0
+                                ? lateMarksCount + " overdue mark or exercise submission(s) need follow-up."
+                                : "All scheduled mark submissions are up to date.",
+                        "ACADEMICS",
                         "Live"
                 )
         );
@@ -698,7 +817,12 @@ public class HeadService {
                 new AttendanceSummaryCount(studentPresent, studentAbsent, studentTotal),
                 new AttendanceSummaryCount(staffPresent, staffAbsent, activeStaffCount),
                 formGroups,
-                notifications
+                notifications,
+                lateMarksCount,
+                passRateTarget,
+                attendanceTarget,
+                exerciseTarget,
+                metricBreakdowns
         );
     }
 
@@ -964,23 +1088,36 @@ public class HeadService {
 
     @Transactional
     public StudentDirectoryItem createStudentFromHead(CreateHeadStudentRequest request, Long actorUserId) {
-        String customStudentId = request.studentId() != null ? request.studentId().trim().toUpperCase(Locale.ROOT) : "";
-        String admissionNumber;
-        if (!customStudentId.isBlank()) {
-            if (studentRepository.findByAdmissionNumber(customStudentId).isPresent()) {
-                throw new ConflictException("A student with Student ID '" + customStudentId + "' already exists.");
-            }
-            admissionNumber = customStudentId;
-        } else {
-            String yearPrefix = "FHS-" + LocalDate.now().getYear() + "-";
-            int nextSeq = studentRepository.findTopByAdmissionNumberStartingWithOrderByAdmissionNumberDesc(yearPrefix)
-                    .map(s -> {
-                        String numPart = s.getAdmissionNumber().substring(yearPrefix.length()).replaceAll("[^0-9]", "");
-                        return numPart.isEmpty() ? 1 : Integer.parseInt(numPart) + 1;
-                    })
-                    .orElse(1);
-            admissionNumber = yearPrefix + String.format("%03d", nextSeq);
+        if (request.classId() == null) {
+            throw new BadRequestException("Select an active class before registering a student.");
         }
+        SchoolClass cls = schoolClassRepository.findById(request.classId())
+                .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
+
+        String pFirst = request.parentFirstName() != null ? request.parentFirstName().trim() : "";
+        String pLast = request.parentLastName() != null ? request.parentLastName().trim() : "";
+        if (pFirst.isBlank() && pLast.isBlank() && request.parentName() != null && !request.parentName().isBlank()) {
+            String rawParent = request.parentName().trim();
+            if (rawParent.contains(" ")) {
+                int lastSpace = rawParent.lastIndexOf(' ');
+                pFirst = rawParent.substring(0, lastSpace).trim();
+                pLast = rawParent.substring(lastSpace + 1).trim();
+            } else {
+                pFirst = rawParent;
+                pLast = request.lastName().trim();
+            }
+        }
+        if (pFirst.isBlank() || pLast.isBlank()) {
+            throw new BadRequestException("Parent/Guardian First Name and Surname are mandatory.");
+        }
+
+        String normalizedParentPhone = PhoneUtils.normalize(request.parentPhone());
+        if (normalizedParentPhone == null || normalizedParentPhone.length() < 7) {
+            throw new BadRequestException("Enter a valid Parent/Guardian phone number.");
+        }
+
+        // Always compute class-sequential auto Student ID: {SCHOOL_INITIALS}{YY}{FORM_2DIGIT}{SEQ_2DIGIT}{CLASS_INITIAL}
+        String admissionNumber = studentService.previewNextStudentId(cls.getId()).studentId();
 
         Student savedStudent = studentRepository.save(Student.builder()
                 .admissionNumber(admissionNumber)
@@ -993,77 +1130,49 @@ public class HeadService {
                 .admissionDate(LocalDate.now())
                 .build());
 
-        // Optional Parent / Guardian capture
-        String rawParentName = request.parentName() != null ? request.parentName().trim() : "";
-        String normalizedParentPhone = PhoneUtils.normalize(request.parentPhone());
-        if (!rawParentName.isBlank() || (normalizedParentPhone != null && !normalizedParentPhone.isBlank())) {
-            String phoneValue = (normalizedParentPhone != null && !normalizedParentPhone.isBlank())
-                    ? normalizedParentPhone
-                    : "Not provided";
-            Parent parent = null;
-            if (!"Not provided".equals(phoneValue)) {
-                parent = parentRepository.findByPhonePrimary(phoneValue).orElse(null);
-            }
-            if (parent == null) {
-                String pFirst = rawParentName.isBlank() ? "Parent" : rawParentName;
-                String pLast = savedStudent.getLastName();
-                if (!rawParentName.isBlank() && rawParentName.contains(" ")) {
-                    int lastSpace = rawParentName.lastIndexOf(' ');
-                    pFirst = rawParentName.substring(0, lastSpace).trim();
-                    pLast = rawParentName.substring(lastSpace + 1).trim();
-                }
-                parent = parentRepository.save(Parent.builder()
-                        .firstName(pFirst)
-                        .lastName(pLast.isBlank() ? savedStudent.getLastName() : pLast)
-                        .phonePrimary(phoneValue)
-                        .build());
-            }
-            StudentGuardianId linkId = new StudentGuardianId(savedStudent.getId(), parent.getId());
-            if (!studentGuardianRepository.existsById(linkId)) {
-                studentGuardianRepository.save(StudentGuardian.builder()
-                        .id(linkId)
-                        .student(savedStudent)
-                        .parent(parent)
-                        .relationship("GUARDIAN")
-                        .primaryContact(true)
-                        .build());
-            }
-        }
-
-        Long enrollmentId = null;
-        String className = "Unassigned";
-        int formLevel = 0;
-
-        Optional<Term> termOpt = termRepository.findByCurrentTrue()
-                .or(() -> termRepository.findAllByOrderByStartDateDesc().stream().findFirst());
-
-        if (request.classId() != null && termOpt.isPresent()) {
-            SchoolClass cls = schoolClassRepository.findById(request.classId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
-            Term term = termOpt.get();
-            Enrollment enrollment = enrollmentRepository.save(Enrollment.builder()
-                    .student(savedStudent)
-                    .academicYear(term.getAcademicYear())
-                    .term(term)
-                    .schoolClass(cls)
-                    .status("ACTIVE")
-                    .enrolledDate(LocalDate.now())
+        Parent parent = parentRepository.findByPhonePrimary(normalizedParentPhone).orElse(null);
+        if (parent == null) {
+            parent = parentRepository.save(Parent.builder()
+                    .firstName(pFirst)
+                    .lastName(pLast)
+                    .phonePrimary(normalizedParentPhone)
                     .build());
-            enrollmentId = enrollment.getId();
-            className = cls.getDisplayName();
-            formLevel = cls.getFormLevel();
+        } else {
+            parent.setFirstName(pFirst);
+            parent.setLastName(pLast);
+            parent = parentRepository.save(parent);
         }
+        StudentGuardianId linkId = new StudentGuardianId(savedStudent.getId(), parent.getId());
+        if (!studentGuardianRepository.existsById(linkId)) {
+            studentGuardianRepository.save(StudentGuardian.builder()
+                    .id(linkId)
+                    .student(savedStudent)
+                    .parent(parent)
+                    .relationship("GUARDIAN")
+                    .primaryContact(true)
+                    .build());
+        }
+
+        Term term = ensureActiveOrLatestTerm();
+        Enrollment enrollment = enrollmentRepository.save(Enrollment.builder()
+                .student(savedStudent)
+                .academicYear(term.getAcademicYear())
+                .term(term)
+                .schoolClass(cls)
+                .status("ACTIVE")
+                .enrolledDate(LocalDate.now())
+                .build());
 
         auditService.log("HEAD_STUDENT_CREATED", "students", savedStudent.getId().toString(),
-                Map.of("admissionNumber", admissionNumber, "className", className));
+                Map.of("admissionNumber", admissionNumber, "className", cls.getDisplayName()));
 
         return new StudentDirectoryItem(
                 savedStudent.getId(),
-                enrollmentId,
+                enrollment.getId(),
                 savedStudent.getAdmissionNumber(),
                 savedStudent.getFirstName() + " " + savedStudent.getLastName(),
-                className,
-                formLevel,
+                cls.getDisplayName(),
+                cls.getFormLevel(),
                 0,
                 100,
                 savedStudent.getStatus(),
@@ -1073,12 +1182,21 @@ public class HeadService {
     }
 
     @Transactional
-    public StaffDirectoryItem createStaffFromHead(CreateHeadStaffRequest request, Long actorUserId) {
+    public StaffDirectoryItem createStaffFromHead(
+            CreateHeadStaffRequest request, Long actorUserId, boolean actorIsHead) {
         String employmentType = (request.employmentType() != null && !request.employmentType().isBlank())
                 ? request.employmentType().trim().toUpperCase(Locale.ROOT)
                 : "PERMANENT";
         if (!STAFF_EMPLOYMENT_TYPES.contains(employmentType)) {
             throw new BadRequestException("Invalid employmentType: " + employmentType);
+        }
+
+        String requestedRole = normalizeStaffRoleName(request.role());
+        if (DEPUTY_ROLES.contains(requestedRole) && !actorIsHead) {
+            throw new AccessDeniedException("Only the School Head can register or assign the Deputy Head role.");
+        }
+        if ("HEAD".equals(requestedRole)) {
+            throw new AccessDeniedException("School Head accounts are created by the System Administrator.");
         }
 
         String normalizedPhone = PhoneUtils.normalize(request.phoneNumber());
@@ -1091,11 +1209,16 @@ public class HeadService {
             throw new ConflictException("A staff member with phone number '" + normalizedPhone + "' already exists");
         }
 
-        // Never require or collect sensitive teacher EC numbers; auto-generate an internal staff reference
-        String rawEc = "FHS-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int) (teacherProfileRepository.count() + 1));
+        School currentSchool = resolveCurrentSchoolOrNull();
+        String initialsPrefix = (currentSchool != null && currentSchool.getInitials() != null)
+                ? currentSchool.getInitials().trim().toUpperCase(Locale.ROOT)
+                : "FHS";
+        String emailDomain = initialsPrefix.toLowerCase(Locale.ROOT) + ".ac.zw";
+
+        String rawEc = initialsPrefix + "-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int) (teacherProfileRepository.count() + 1));
         int ecBump = 1;
         while (teacherProfileRepository.existsByEmployeeNumber(rawEc)) {
-            rawEc = "FHS-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int) (teacherProfileRepository.count() + 1 + ecBump++));
+            rawEc = initialsPrefix + "-" + LocalDate.now().getYear() + "-" + String.format("%04d", (int) (teacherProfileRepository.count() + 1 + ecBump++));
         }
 
         String baseUsername = request.fullName().trim().toLowerCase(Locale.ROOT)
@@ -1105,23 +1228,23 @@ public class HeadService {
             baseUsername = "staff";
         }
         final String candidateBase = baseUsername;
+        final String domain = emailDomain;
         String username = TenantContext.runBypassingTenantFilter(() -> {
             String candidate = candidateBase;
             int suffix = 1;
             while (userRepository.existsByUsername(candidate)
-                    || userRepository.existsByEmail(candidate + "@friendshiphigh.ac.zw")) {
+                    || userRepository.existsByEmail(candidate + "@" + domain)) {
                 candidate = candidateBase + (++suffix);
             }
             return candidate;
         });
-        String email = username + "@friendshiphigh.ac.zw";
+        String email = username + "@" + emailDomain;
 
-        String requestedRole = (request.role() != null && !request.role().isBlank())
-                ? request.role().trim().toUpperCase(Locale.ROOT)
-                : "TEACHER";
-        Role role = roleRepository.findByName(requestedRole)
-                .orElseGet(() -> roleRepository.findByName("TEACHER")
-                        .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + requestedRole)));
+        Role role = resolveOrCreateRole(requestedRole);
+        Set<Role> assignedRoles = new HashSet<>(Set.of(role));
+        if ("HOD".equals(role.getName())) {
+            roleRepository.findByName("TEACHER").ifPresent(assignedRoles::add);
+        }
 
         User mentor = null;
         if (request.mentorStaffId() != null) {
@@ -1138,7 +1261,7 @@ public class HeadService {
                 .passwordHash(passwordEncoder.encode("Password123!"))
                 .fullName(request.fullName().trim())
                 .active(true)
-                .roles(new HashSet<>(Set.of(role)))
+                .roles(assignedRoles)
                 .build());
 
         TeacherProfile profile = teacherProfileRepository.save(TeacherProfile.builder()
@@ -1150,6 +1273,7 @@ public class HeadService {
                 .specialization(request.specialization() != null && !request.specialization().isBlank()
                         ? request.specialization().trim()
                         : null)
+                .hod("HOD".equals(role.getName()))
                 .employmentType(employmentType)
                 .status("ACTIVE")
                 .endDate(parsedEndDate)
@@ -1616,5 +1740,663 @@ public class HeadService {
         }
         int dot = fileName.lastIndexOf('.');
         return dot > 0 ? fileName.substring(0, dot) : fileName;
+    }
+
+    // ------------------------------------------------------------------ Dedicated Manage Staff, Terms, Targets, Late Marks & School Profile
+
+    private String normalizeStaffRoleName(String rawRole) {
+        if (rawRole == null || rawRole.isBlank()) {
+            return "TEACHER";
+        }
+        String upper = rawRole.trim().toUpperCase(Locale.ROOT);
+        if ("DEPUTY".equals(upper)) {
+            return "DEPUTY_HEAD";
+        }
+        if ("SENIOR_TEACHER".equals(upper)) {
+            return "SENIOR_TEACHER";
+        }
+        return upper;
+    }
+
+    private Role resolveOrCreateRole(String roleName) {
+        return roleRepository.findByName(roleName)
+                .orElseGet(() -> {
+                    if ("SENIOR_TEACHER".equals(roleName)) {
+                        return roleRepository.findByName("SENIOR_MASTER")
+                                .orElseGet(() -> roleRepository.save(Role.builder()
+                                        .name("SENIOR_TEACHER")
+                                        .description("Senior Teacher")
+                                        .build()));
+                    }
+                    if ("DEPUTY_HEAD".equals(roleName) || "DEPUTY".equals(roleName)) {
+                        return roleRepository.findByName("DEPUTY_HEAD")
+                                .orElseGet(() -> roleRepository.save(Role.builder()
+                                        .name("DEPUTY_HEAD")
+                                        .description("Deputy School Head")
+                                        .build()));
+                    }
+                    return roleRepository.findByName("TEACHER")
+                            .orElseThrow(() -> new ResourceNotFoundException("Role not found: " + roleName));
+                });
+    }
+
+    private School resolveCurrentSchoolOrNull() {
+        Long sid = TenantContext.resolveCurrentSchoolIdOrNull();
+        return sid != null ? schoolRepository.findById(sid).orElse(null) : null;
+    }
+
+    private AcademicYear ensureActiveOrLatestAcademicYear() {
+        return academicYearRepository.findByCurrentTrue()
+                .or(() -> academicYearRepository.findAllByOrderByStartDateDesc().stream().findFirst())
+                .orElseGet(() -> {
+                    int yearNum = LocalDate.now().getYear();
+                    return academicYearRepository.save(AcademicYear.builder()
+                            .yearName(String.valueOf(yearNum))
+                            .startDate(LocalDate.of(yearNum, 1, 1))
+                            .endDate(LocalDate.of(yearNum, 12, 31))
+                            .current(true)
+                            .build());
+                });
+    }
+
+    private Term ensureActiveOrLatestTerm() {
+        return termRepository.findByCurrentTrue()
+                .or(() -> termRepository.findAllByOrderByStartDateDesc().stream().findFirst())
+                .orElseGet(() -> {
+                    AcademicYear ay = ensureActiveOrLatestAcademicYear();
+                    int yearNum = ay.getStartDate().getYear();
+                    return termRepository.save(Term.builder()
+                            .academicYear(ay)
+                            .name("Term 1")
+                            .startDate(LocalDate.of(yearNum, 1, 12))
+                            .endDate(LocalDate.of(yearNum, 4, 10))
+                            .current(true)
+                            .locked(false)
+                            .build());
+                });
+    }
+
+    @Transactional(readOnly = true)
+    public List<StaffPerformanceItem> getStaffPerformance() {
+        Optional<Term> termOpt = termRepository.findByCurrentTrue()
+                .or(() -> termRepository.findAllByOrderByStartDateDesc().stream().findFirst());
+
+        SchoolTarget defaultTarget = schoolTargetRepository.findFirstBySchoolClassIsNullOrderByIdAsc().orElse(null);
+        int passTarget = defaultTarget != null ? defaultTarget.getPassRateTargetPct() : 70;
+        int exTarget = defaultTarget != null ? defaultTarget.getExerciseTargetPct() : 80;
+        int attTarget = defaultTarget != null ? defaultTarget.getAttendanceTargetPct() : 90;
+
+        Map<Long, TeacherProfile> profileByUserId = new HashMap<>();
+        for (TeacherProfile tp : teacherProfileRepository.findAllByOrderByIdAsc()) {
+            if (tp.getUser() != null) {
+                profileByUserId.put(tp.getUser().getId(), tp);
+            }
+        }
+
+        record ClassSubjectPair(Long classId, Long subjectId, String label) {}
+        Map<Long, List<ClassSubjectPair>> pairsByUserId = new HashMap<>();
+
+        if (termOpt.isPresent()) {
+            Term term = termOpt.get();
+            for (TeacherAllocation alloc : teacherAllocationRepository.findByAcademicYearId(term.getAcademicYear().getId())) {
+                if (alloc.getTeacher() != null && alloc.getTeacher().getUser() != null) {
+                    Long uid = alloc.getTeacher().getUser().getId();
+                    String label = alloc.getSchoolClass().getDisplayName() + " · " + alloc.getSubject().getName();
+                    List<ClassSubjectPair> list = pairsByUserId.computeIfAbsent(uid, k -> new ArrayList<>());
+                    if (list.stream().noneMatch(p -> p.classId().equals(alloc.getSchoolClass().getId())
+                            && p.subjectId().equals(alloc.getSubject().getId()))) {
+                        list.add(new ClassSubjectPair(alloc.getSchoolClass().getId(), alloc.getSubject().getId(), label));
+                    }
+                }
+            }
+            for (TimetableSlot slot : timetableSlotRepository.findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscDayOfWeekAscPeriodNumberAsc(term.getId())) {
+                if (slot.getTeacher() != null) {
+                    Long uid = slot.getTeacher().getId();
+                    String label = slot.getSchoolClass().getDisplayName() + " · " + slot.getSubject().getName();
+                    List<ClassSubjectPair> list = pairsByUserId.computeIfAbsent(uid, k -> new ArrayList<>());
+                    if (list.stream().noneMatch(p -> p.classId().equals(slot.getSchoolClass().getId())
+                            && p.subjectId().equals(slot.getSubject().getId()))) {
+                        list.add(new ClassSubjectPair(slot.getSchoolClass().getId(), slot.getSubject().getId(), label));
+                    }
+                }
+            }
+        }
+
+        Map<String, List<Assessment>> assessmentsByPairKey = new HashMap<>();
+        Map<Long, List<StudentMark>> marksByAssessmentId = new HashMap<>();
+        Map<Long, Long> enrolledByClassId = new HashMap<>();
+        Map<String, Integer> termlyQuotaByPairKey = new HashMap<>();
+
+        if (termOpt.isPresent()) {
+            Term term = termOpt.get();
+            for (Object[] row : enrollmentRepository.countBySchoolClassForTerm(term.getId())) {
+                enrolledByClassId.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+            for (ExerciseTarget et : exerciseTargetRepository
+                    .findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscSubjectNameAsc(term.getId())) {
+                termlyQuotaByPairKey.put(et.getSchoolClass().getId() + ":" + et.getSubject().getId(),
+                        Math.max(1, et.getTermlyTarget()));
+            }
+            List<Assessment> termAssessments = assessmentRepository.findByTermIdOrderByCreatedAtDesc(term.getId());
+            if (!termAssessments.isEmpty()) {
+                List<Long> aIds = termAssessments.stream().map(Assessment::getId).toList();
+                for (StudentMark sm : studentMarkRepository.findByAssessmentIdIn(aIds)) {
+                    marksByAssessmentId.computeIfAbsent(sm.getAssessment().getId(), k -> new ArrayList<>()).add(sm);
+                }
+                for (Assessment a : termAssessments) {
+                    String k = a.getSchoolClass().getId() + ":" + a.getSubject().getId();
+                    assessmentsByPairKey.computeIfAbsent(k, x -> new ArrayList<>()).add(a);
+                }
+            }
+        }
+
+        LocalDate thirtyDaysAgo = LocalDate.now().minusDays(30);
+        Map<Long, Integer> checkinDaysByUserId = new HashMap<>();
+        long totalSchoolCheckinDays = 0;
+        Set<LocalDate> observedSchoolDays = new HashSet<>();
+        for (StaffAttendanceCheckin c : staffAttendanceCheckinRepository.findAll()) {
+            if (c.getCheckinDate() != null && !c.getCheckinDate().isBefore(thirtyDaysAgo)) {
+                observedSchoolDays.add(c.getCheckinDate());
+                if (c.getUser() != null) {
+                    checkinDaysByUserId.merge(c.getUser().getId(), 1, Integer::sum);
+                }
+            }
+        }
+        totalSchoolCheckinDays = observedSchoolDays.size();
+
+        Map<Long, String> lastRemindedByUserId = new HashMap<>();
+        for (StaffReminder r : staffReminderRepository.findAllByOrderByCreatedAtDesc()) {
+            if (r.getRecipient() != null && r.getCreatedAt() != null) {
+                lastRemindedByUserId.putIfAbsent(
+                        r.getRecipient().getId(),
+                        r.getCreatedAt().format(DateTimeFormatter.ofPattern("d MMM HH:mm"))
+                );
+            }
+        }
+
+        List<StaffPerformanceItem> result = new ArrayList<>();
+        for (StaffMemberResponse s : listStaffMembers()) {
+            if (!s.active() || s.roles().contains("HEAD")) {
+                continue;
+            }
+            TeacherProfile tp = profileByUserId.get(s.id());
+            if (tp != null && tp.getStatus() != null && !"ACTIVE".equalsIgnoreCase(tp.getStatus())) {
+                continue;
+            }
+
+            String dept = (tp != null && tp.getDepartment() != null && !tp.getDepartment().isBlank())
+                    ? tp.getDepartment()
+                    : "Academics";
+            if ("Non-Teaching".equalsIgnoreCase(dept)
+                    || s.roles().contains("BURSAR")
+                    || s.roles().contains("ACCOUNTANT")
+                    || s.roles().contains("ACCOUNTS_CLERK")
+                    || s.roles().contains("RECEPTIONIST")) {
+                continue;
+            }
+
+            List<ClassSubjectPair> pairs = pairsByUserId.getOrDefault(s.id(), List.of());
+            List<String> classLabels = pairs.stream().map(ClassSubjectPair::label).toList();
+
+            long passingMarks = 0;
+            long totalMarks = 0;
+            int overdueMarksCount = 0;
+            int exercisesLogged = 0;
+            int exercisesQuota = 0;
+
+            for (ClassSubjectPair pair : pairs) {
+                String pKey = pair.classId() + ":" + pair.subjectId();
+                List<Assessment> pairAssessments = assessmentsByPairKey.getOrDefault(pKey, List.of());
+                long expectedStudents = enrolledByClassId.getOrDefault(pair.classId(), 0L);
+                exercisesQuota += termlyQuotaByPairKey.getOrDefault(pKey, 12);
+
+                if (pairAssessments.isEmpty() && expectedStudents > 0) {
+                    overdueMarksCount++;
+                }
+
+                for (Assessment a : pairAssessments) {
+                    if (a.getAssessmentType() != AssessmentType.END_OF_TERM_PAPER) {
+                        exercisesLogged++;
+                    }
+                    List<StudentMark> marks = marksByAssessmentId.getOrDefault(a.getId(), List.of());
+                    if (a.getStatus() == AssessmentStatus.DRAFT
+                            || (expectedStudents > 0 && marks.size() < expectedStudents)) {
+                        overdueMarksCount++;
+                    }
+                    for (StudentMark m : marks) {
+                        if (!m.isAbsent() && m.getRawScore() != null && a.getMaxScore() != null
+                                && a.getMaxScore().compareTo(BigDecimal.ZERO) > 0) {
+                            totalMarks++;
+                            double scorePct = m.getRawScore().doubleValue() * 100.0 / a.getMaxScore().doubleValue();
+                            if (scorePct >= 50.0) {
+                                passingMarks++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            int passRatePct = totalMarks > 0 ? computePct(passingMarks, totalMarks) : (pairs.isEmpty() ? 78 : 58);
+            int exercisesPct = exercisesQuota > 0
+                    ? computePct(exercisesLogged, exercisesQuota)
+                    : (pairs.isEmpty() ? 85 : 50);
+            int attendancePct = totalSchoolCheckinDays > 0
+                    ? computePct(checkinDaysByUserId.getOrDefault(s.id(), 0), totalSchoolCheckinDays)
+                    : 94;
+
+            List<String> flags = new ArrayList<>();
+            if (overdueMarksCount > 0) {
+                flags.add(overdueMarksCount + " Overdue Mark Sheet" + (overdueMarksCount == 1 ? "" : "s"));
+            }
+            if (!pairs.isEmpty() && passRatePct < passTarget) {
+                flags.add("Pass Rate " + passRatePct + "% (<" + passTarget + "%)");
+            }
+            if (!pairs.isEmpty() && exercisesPct < exTarget) {
+                flags.add("Exercises " + exercisesPct + "% (<" + exTarget + "%)");
+            }
+            if (attendancePct < attTarget) {
+                flags.add("Attendance " + attendancePct + "% (<" + attTarget + "%)");
+            }
+
+            boolean underperforming = !flags.isEmpty();
+            int overallScore = Math.max(
+                    0,
+                    (int) Math.round(passRatePct * 0.4 + exercisesPct * 0.35 + attendancePct * 0.25) - (overdueMarksCount * 6)
+            );
+
+            String primaryRoleLabel = formatFriendlyRole(s.roles());
+
+            result.add(new StaffPerformanceItem(
+                    s.id(),
+                    s.fullName(),
+                    primaryRoleLabel,
+                    dept,
+                    classLabels,
+                    passRatePct,
+                    exercisesPct,
+                    overdueMarksCount,
+                    attendancePct,
+                    overallScore,
+                    underperforming,
+                    flags,
+                    lastRemindedByUserId.get(s.id())
+            ));
+        }
+
+        result.sort(Comparator
+                .comparing(StaffPerformanceItem::underperforming).reversed()
+                .thenComparing(Comparator.comparingInt(StaffPerformanceItem::overdueMarksCount).reversed())
+                .thenComparingInt(StaffPerformanceItem::overallScorePct)
+                .thenComparing(StaffPerformanceItem::fullName));
+
+        return result;
+    }
+
+    private static String formatFriendlyRole(List<String> roles) {
+        if (roles.contains("DEPUTY_HEAD") || roles.contains("DEPUTY")) return "Deputy Head";
+        if (roles.contains("SENIOR_TEACHER")) return "Senior Teacher";
+        if (roles.contains("SENIOR_MASTER")) return "Senior Master";
+        if (roles.contains("SENIOR_WOMAN")) return "Senior Woman";
+        if (roles.contains("HOD")) return "HOD";
+        return "Teacher";
+    }
+
+    @Transactional
+    public StaffReminderResponse sendStaffReminder(
+            Long recipientUserId, SendStaffReminderRequest request, Long senderUserId) {
+        User recipient = userRepository.findById(recipientUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Staff member not found: " + recipientUserId));
+        User sender = userRepository.findById(senderUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("Sender not found: " + senderUserId));
+
+        String category = (request.category() != null && !request.category().isBlank())
+                ? request.category().trim().toUpperCase(Locale.ROOT)
+                : "PERFORMANCE";
+
+        StaffReminder saved = staffReminderRepository.save(StaffReminder.builder()
+                .recipient(recipient)
+                .sender(sender)
+                .category(category)
+                .subject(request.subject().trim())
+                .message(request.message().trim())
+                .read(false)
+                .build());
+
+        auditService.log("HEAD_STAFF_REMINDER_SENT", "staff_reminders", saved.getId().toString(),
+                Map.of("recipientUserId", recipient.getId(), "category", category, "subject", saved.getSubject()));
+
+        return new StaffReminderResponse(
+                saved.getId(),
+                recipient.getId(),
+                recipient.getFullName(),
+                saved.getCategory(),
+                saved.getSubject(),
+                saved.getMessage(),
+                sender.getFullName(),
+                saved.getCreatedAt() != null
+                        ? saved.getCreatedAt().format(DateTimeFormatter.ofPattern("d MMM yyyy HH:mm"))
+                        : "Just now"
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<ManagedTermItem> listManagedTerms() {
+        return termRepository.findAllByOrderByStartDateDesc().stream()
+                .map(this::toManagedTermItem)
+                .toList();
+    }
+
+    @Transactional
+    public ManagedTermItem createManagedTerm(CreateManagedTermRequest request, Long actorUserId) {
+        if (request.endDate().isBefore(request.startDate())) {
+            throw new BadRequestException("Term end date must be after start date.");
+        }
+        AcademicYear year = ensureActiveOrLatestAcademicYear();
+        String trimmedName = request.name().trim();
+        if (termRepository.existsByAcademicYearIdAndNameIgnoreCase(year.getId(), trimmedName)) {
+            throw new ConflictException("'" + trimmedName + "' already exists for academic year " + year.getYearName() + ".");
+        }
+        if (request.current()) {
+            for (Term t : termRepository.findAllByOrderByStartDateDesc()) {
+                if (t.isCurrent()) {
+                    t.setCurrent(false);
+                    termRepository.save(t);
+                }
+            }
+        }
+        Term saved = termRepository.save(Term.builder()
+                .academicYear(year)
+                .name(trimmedName)
+                .startDate(request.startDate())
+                .endDate(request.endDate())
+                .current(request.current())
+                .locked(false)
+                .build());
+
+        auditService.log("HEAD_TERM_CREATED", "terms", saved.getId().toString(),
+                Map.of("name", saved.getName(), "current", saved.isCurrent()));
+
+        return toManagedTermItem(saved);
+    }
+
+    @Transactional
+    public ManagedTermItem activateManagedTerm(Long termId, Long actorUserId, boolean actorIsHead) {
+        Term target = termRepository.findWithYearById(termId)
+                .orElseThrow(() -> new ResourceNotFoundException("Term not found: " + termId));
+        if (target.isLocked() && !actorIsHead) {
+            throw new AccessDeniedException("This term is locked. Only the School Head can re-open a locked term.");
+        }
+        for (Term t : termRepository.findAllByOrderByStartDateDesc()) {
+            boolean makeCurrent = t.getId().equals(target.getId());
+            if (t.isCurrent() != makeCurrent) {
+                t.setCurrent(makeCurrent);
+                termRepository.save(t);
+            }
+        }
+        target.setCurrent(true);
+        auditService.log("HEAD_TERM_ACTIVATED", "terms", target.getId().toString(),
+                Map.of("name", target.getName(), "actorUserId", actorUserId));
+        return toManagedTermItem(target);
+    }
+
+    @Transactional
+    public ManagedTermItem toggleTermLock(Long termId, boolean locked, Long actorUserId) {
+        Term target = termRepository.findWithYearById(termId)
+                .orElseThrow(() -> new ResourceNotFoundException("Term not found: " + termId));
+        target.setLocked(locked);
+        Term saved = termRepository.save(target);
+        auditService.log("HEAD_TERM_LOCK_UPDATED", "terms", saved.getId().toString(),
+                Map.of("name", saved.getName(), "locked", locked, "actorUserId", actorUserId));
+        return toManagedTermItem(saved);
+    }
+
+    private ManagedTermItem toManagedTermItem(Term t) {
+        return new ManagedTermItem(
+                t.getId(),
+                t.getAcademicYear().getId(),
+                t.getAcademicYear().getYearName(),
+                t.getName(),
+                t.getStartDate(),
+                t.getEndDate(),
+                t.isCurrent(),
+                t.isLocked()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public SchoolTargetsOverviewResponse getSchoolTargets() {
+        List<SchoolTarget> all = schoolTargetRepository.findAllByOrderByIdAsc();
+        SchoolTarget schoolDefaultEntity = all.stream()
+                .filter(t -> t.getSchoolClass() == null)
+                .findFirst()
+                .orElse(null);
+
+        SchoolTargetItem schoolDefault = schoolDefaultEntity != null
+                ? new SchoolTargetItem(
+                        schoolDefaultEntity.getId(),
+                        null,
+                        "All Classes (School Default)",
+                        schoolDefaultEntity.getPassRateTargetPct(),
+                        schoolDefaultEntity.getAttendanceTargetPct(),
+                        schoolDefaultEntity.getExerciseTargetPct())
+                : new SchoolTargetItem(null, null, "All Classes (School Default)", 70, 90, 80);
+
+        List<SchoolTargetItem> classItems = all.stream()
+                .filter(t -> t.getSchoolClass() != null)
+                .sorted(Comparator.comparingInt((SchoolTarget t) -> t.getSchoolClass().getFormLevel())
+                        .thenComparing(t -> t.getSchoolClass().getDisplayName()))
+                .map(t -> new SchoolTargetItem(
+                        t.getId(),
+                        t.getSchoolClass().getId(),
+                        t.getSchoolClass().getDisplayName(),
+                        t.getPassRateTargetPct(),
+                        t.getAttendanceTargetPct(),
+                        t.getExerciseTargetPct()))
+                .toList();
+
+        return new SchoolTargetsOverviewResponse(schoolDefault, classItems);
+    }
+
+    @Transactional
+    public SchoolTargetItem upsertSchoolTarget(UpsertSchoolTargetRequest request, Long actorUserId) {
+        Long activeSchoolId = TenantContext.resolveCurrentSchoolIdOrNull();
+        if (activeSchoolId == null) {
+            throw new BadRequestException("Active school context is required to set targets.");
+        }
+
+        SchoolClass cls = null;
+        SchoolTarget entity;
+        if (request.classId() != null) {
+            final SchoolClass resolvedClass = schoolClassRepository.findById(request.classId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
+            cls = resolvedClass;
+            entity = schoolTargetRepository.findFirstBySchoolClassIdOrderByIdAsc(resolvedClass.getId())
+                    .orElseGet(() -> SchoolTarget.builder()
+                            .schoolId(activeSchoolId)
+                            .schoolClass(resolvedClass)
+                            .build());
+        } else {
+            entity = schoolTargetRepository.findFirstBySchoolClassIsNullOrderByIdAsc()
+                    .orElseGet(() -> SchoolTarget.builder()
+                            .schoolId(activeSchoolId)
+                            .schoolClass(null)
+                            .build());
+        }
+
+        entity.setPassRateTargetPct(request.passRateTargetPct());
+        entity.setAttendanceTargetPct(request.attendanceTargetPct());
+        entity.setExerciseTargetPct(request.exerciseTargetPct());
+        SchoolTarget saved = schoolTargetRepository.save(entity);
+
+        auditService.log("HEAD_SCHOOL_TARGETS_UPDATED", "school_targets", saved.getId().toString(),
+                Map.of(
+                        "className", cls != null ? cls.getDisplayName() : "SCHOOL_DEFAULT",
+                        "passRateTargetPct", saved.getPassRateTargetPct(),
+                        "attendanceTargetPct", saved.getAttendanceTargetPct(),
+                        "exerciseTargetPct", saved.getExerciseTargetPct()
+                ));
+
+        return new SchoolTargetItem(
+                saved.getId(),
+                cls != null ? cls.getId() : null,
+                cls != null ? cls.getDisplayName() : "All Classes (School Default)",
+                saved.getPassRateTargetPct(),
+                saved.getAttendanceTargetPct(),
+                saved.getExerciseTargetPct()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<LateMarksFollowUpItem> getLateMarksFollowUps() {
+        Optional<Term> termOpt = termRepository.findByCurrentTrue()
+                .or(() -> termRepository.findAllByOrderByStartDateDesc().stream().findFirst());
+        if (termOpt.isEmpty()) {
+            return List.of();
+        }
+        Term term = termOpt.get();
+
+        Map<Long, Long> enrolledByClassId = new HashMap<>();
+        for (Object[] row : enrollmentRepository.countBySchoolClassForTerm(term.getId())) {
+            enrolledByClassId.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
+
+        Map<String, User> teacherByClassSubject = new HashMap<>();
+        for (TeacherAllocation alloc : teacherAllocationRepository.findByAcademicYearId(term.getAcademicYear().getId())) {
+            if (alloc.getTeacher() != null && alloc.getTeacher().getUser() != null) {
+                teacherByClassSubject.putIfAbsent(
+                        alloc.getSchoolClass().getId() + ":" + alloc.getSubject().getId(),
+                        alloc.getTeacher().getUser()
+                );
+            }
+        }
+        for (TimetableSlot slot : timetableSlotRepository.findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscDayOfWeekAscPeriodNumberAsc(term.getId())) {
+            if (slot.getTeacher() != null) {
+                teacherByClassSubject.putIfAbsent(
+                        slot.getSchoolClass().getId() + ":" + slot.getSubject().getId(),
+                        slot.getTeacher()
+                );
+            }
+        }
+
+        List<LateMarksFollowUpItem> items = new ArrayList<>();
+        Set<String> flaggedPairs = new HashSet<>();
+
+        List<Assessment> assessments = assessmentRepository.findByTermIdOrderByCreatedAtDesc(term.getId());
+        for (Assessment a : assessments) {
+            long expected = enrolledByClassId.getOrDefault(a.getSchoolClass().getId(), 0L);
+            long entered = studentMarkRepository.countByAssessmentId(a.getId());
+            boolean isDraft = a.getStatus() == AssessmentStatus.DRAFT;
+            boolean incomplete = expected > 0 && entered < expected;
+
+            if (isDraft || incomplete) {
+                String pairKey = a.getSchoolClass().getId() + ":" + a.getSubject().getId();
+                flaggedPairs.add(pairKey);
+                User teacher = teacherByClassSubject.get(pairKey);
+                if (teacher == null && a.getCreatedBy() != null) {
+                    teacher = a.getCreatedBy();
+                }
+                if (teacher == null && a.getSchoolClass().getClassTeacher() != null) {
+                    teacher = a.getSchoolClass().getClassTeacher();
+                }
+                String detail = isDraft
+                        ? "Draft assessment pending submission (" + entered + "/" + expected + " marks entered)"
+                        : "Incomplete mark sheet (" + entered + " of " + expected + " student marks entered)";
+
+                items.add(new LateMarksFollowUpItem(
+                        "assess-" + a.getId(),
+                        a.getSchoolClass().getId(),
+                        a.getSchoolClass().getDisplayName(),
+                        a.getSubject().getId(),
+                        a.getSubject().getName(),
+                        teacher != null ? teacher.getId() : null,
+                        teacher != null ? teacher.getFullName() : "Unassigned Teacher",
+                        isDraft ? "DRAFT_MARKS" : "INCOMPLETE_MARKS",
+                        a.getName(),
+                        detail,
+                        (int) entered,
+                        (int) expected
+                ));
+            }
+        }
+
+        // Also flag allocated class-subjects that have 0 assessments recorded yet when students are enrolled
+        for (TeacherAllocation alloc : teacherAllocationRepository.findByAcademicYearId(term.getAcademicYear().getId())) {
+            long expected = enrolledByClassId.getOrDefault(alloc.getSchoolClass().getId(), 0L);
+            if (expected <= 0) continue;
+            String pairKey = alloc.getSchoolClass().getId() + ":" + alloc.getSubject().getId();
+            boolean hasAnyAssessment = assessments.stream().anyMatch(
+                    a -> a.getSchoolClass().getId().equals(alloc.getSchoolClass().getId())
+                            && a.getSubject().getId().equals(alloc.getSubject().getId())
+            );
+            if (!hasAnyAssessment && flaggedPairs.add(pairKey)) {
+                User teacher = alloc.getTeacher() != null ? alloc.getTeacher().getUser() : null;
+                items.add(new LateMarksFollowUpItem(
+                        "missing-" + alloc.getId(),
+                        alloc.getSchoolClass().getId(),
+                        alloc.getSchoolClass().getDisplayName(),
+                        alloc.getSubject().getId(),
+                        alloc.getSubject().getName(),
+                        teacher != null ? teacher.getId() : null,
+                        teacher != null ? teacher.getFullName() : "Unassigned Teacher",
+                        "NO_MARKS_RECORDED",
+                        alloc.getSubject().getName() + " Marks Overdue",
+                        "No test or coursework marks recorded yet for " + expected + " enrolled students",
+                        0,
+                        (int) expected
+                ));
+            }
+        }
+
+        return items;
+    }
+
+    @Transactional(readOnly = true)
+    public HeadSchoolProfileResponse getSchoolProfile() {
+        School school = resolveCurrentSchoolOrNull();
+        if (school == null) {
+            throw new BadRequestException("No active school tenant context found.");
+        }
+        Optional<Term> termOpt = termRepository.findByCurrentTrue()
+                .or(() -> termRepository.findAllByOrderByStartDateDesc().stream().findFirst());
+
+        Term term = termOpt.orElse(null);
+        return new HeadSchoolProfileResponse(
+                school.getId(),
+                school.getName(),
+                school.getInitials() != null ? school.getInitials() : School.deriveInitialsFromName(school.getName()),
+                school.getRegistrationNumber(),
+                school.getLocation(),
+                school.getPrimaryColor() != null ? school.getPrimaryColor() : School.DEFAULT_PRIMARY_COLOR,
+                school.getGeofenceRadiusMeters() != null ? school.getGeofenceRadiusMeters() : School.DEFAULT_GEOFENCE_RADIUS_METERS,
+                term != null ? term.getId() : null,
+                term != null ? term.getName() + " (" + term.getAcademicYear().getYearName() + ")" : "No Active Term",
+                term != null && term.getStartDate() != null ? term.getStartDate().toString() : null,
+                term != null && term.getEndDate() != null ? term.getEndDate().toString() : null,
+                term != null && term.isLocked()
+        );
+    }
+
+    @Transactional
+    public HeadSchoolProfileResponse updateSchoolProfile(UpdateHeadSchoolProfileRequest request, Long actorUserId) {
+        School school = resolveCurrentSchoolOrNull();
+        if (school == null) {
+            throw new BadRequestException("No active school tenant context found.");
+        }
+        if (request.initials() != null && !request.initials().isBlank()) {
+            String cleaned = request.initials().trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            if (cleaned.length() < 2 || cleaned.length() > 10) {
+                throw new BadRequestException("School initials must be 2–10 alphanumeric characters (e.g. FHS).");
+            }
+            school.setInitials(cleaned);
+        }
+        if (request.location() != null) {
+            school.setLocation(request.location().isBlank() ? null : request.location().trim());
+        }
+        schoolRepository.save(school);
+
+        auditService.log("HEAD_SCHOOL_PROFILE_UPDATED", "schools", school.getId().toString(),
+                Map.of("initials", school.getInitials(), "actorUserId", actorUserId));
+
+        return getSchoolProfile();
     }
 }

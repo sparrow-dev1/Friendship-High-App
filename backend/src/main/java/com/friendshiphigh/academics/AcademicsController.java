@@ -33,9 +33,9 @@ import java.util.List;
 public class AcademicsController {
 
     private static final String ADMIN_WRITE_ROLES =
-            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER', 'SENIOR_WOMAN')";
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN')";
     private static final String STAFF_READ_ROLES =
-            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER', 'SENIOR_WOMAN', 'HOD', 'TEACHER', 'BURSAR')";
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'HOD', 'TEACHER', 'BURSAR', 'ACCOUNTANT', 'RECEPTIONIST')";
 
     private final AcademicsService academicsService;
 

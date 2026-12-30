@@ -52,6 +52,12 @@ public class PasswordResetService {
             @Size(min = 6, max = 100, message = "Password must be at least 6 characters") String newPassword
     ) {}
 
+    public record SelfChangePasswordRequest(
+            @NotBlank(message = "Current password is required") String currentPassword,
+            @NotBlank(message = "New password is required")
+            @Size(min = 8, max = 100, message = "New password must be at least 8 characters") String newPassword
+    ) {}
+
     /**
      * Submits a password reset request to the System Administrator (ADMIN) dashboard.
      * The Admin (not the Head) verifies the request and resets the password.
@@ -125,6 +131,24 @@ public class PasswordResetService {
                 Map.of("targetUsername", target.getUsername(), "actorUserId", actorUserId != null ? actorUserId : 0L));
 
         return "Password updated for " + target.getFullName() + " (" + target.getUsername() + ").";
+    }
+
+    @Transactional
+    public String changeOwnPassword(Long userId, SelfChangePasswordRequest request) {
+        return com.friendshiphigh.tenancy.TenantContext.runBypassingTenantFilter(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Account not found"));
+            if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+                throw new BadRequestException("Current password is incorrect.");
+            }
+            user.setPasswordHash(passwordEncoder.encode(request.newPassword().trim()));
+            userRepository.save(user);
+
+            auditService.log("USER_OWN_PASSWORD_CHANGED", "users", user.getId().toString(),
+                    Map.of("username", user.getUsername()));
+
+            return "Password updated successfully.";
+        });
     }
 
     private Optional<User> findUser(String identifier) {

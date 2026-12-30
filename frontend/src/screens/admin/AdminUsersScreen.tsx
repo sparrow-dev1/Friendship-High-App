@@ -90,6 +90,7 @@ export function AdminUsersScreen({
 
   // Edit School Geofence & Theme modal state
   const [editSchoolOpen, setEditSchoolOpen] = useState(false);
+  const [editInitials, setEditInitials] = useState('');
   const [editLocation, setEditLocation] = useState('');
   const [editLat, setEditLat] = useState('');
   const [editLng, setEditLng] = useState('');
@@ -192,6 +193,7 @@ export function AdminUsersScreen({
   };
 
   const openEditSchoolModal = (school: SchoolSummaryItem) => {
+    setEditInitials(school.initials ?? '');
     setEditLocation(school.location ?? '');
     setEditLat(school.latitude != null ? String(school.latitude) : '');
     setEditLng(school.longitude != null ? String(school.longitude) : '');
@@ -261,10 +263,17 @@ export function AdminUsersScreen({
       return;
     }
 
+    const cleanedInitials = editInitials.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanedInitials.length > 0 && (cleanedInitials.length < 2 || cleanedInitials.length > 10)) {
+      setEditSchoolError('School initials must be 2–10 alphanumeric characters (e.g. FHS).');
+      return;
+    }
+
     setSavingSchoolConfig(true);
     setEditSchoolError(null);
     try {
       await adminApi.updateSchool(schoolDetail.school.id, {
+        initials: cleanedInitials || undefined,
         location: editLocation.trim(),
         latitude: parsedLat,
         longitude: parsedLng,
@@ -824,6 +833,28 @@ export function AdminUsersScreen({
                     {editSchoolError}
                   </Text>
                 ) : null}
+
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  School Initials (Student ID prefix)
+                </Text>
+                <TextInput
+                  value={editInitials}
+                  onChangeText={(text) =>
+                    setEditInitials(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
+                  }
+                  placeholder="Initials (e.g. FHS)"
+                  placeholderTextColor={colors.textSecondary}
+                  autoCapitalize="characters"
+                  maxLength={10}
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
 
                 <TextInput
                   value={editLocation}

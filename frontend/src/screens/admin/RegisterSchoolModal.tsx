@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -25,6 +25,10 @@ import {
   SPACING,
   TYPOGRAPHY,
 } from '../../theme/tokens';
+import {
+  DEFAULT_GEOFENCE_RADIUS_METERS,
+  loadPlatformDefaults,
+} from '../../utils/platformDefaults';
 
 interface RegisterSchoolModalProps {
   visible: boolean;
@@ -54,6 +58,7 @@ export function RegisterSchoolModal({
 
   // School Identity
   const [name, setName] = useState('');
+  const [initials, setInitials] = useState('');
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [schoolType, setSchoolType] = useState<SchoolType>('HIGH_SCHOOL');
   const [location, setLocation] = useState('');
@@ -62,12 +67,31 @@ export function RegisterSchoolModal({
   // Location & Geofence
   const [latitudeInput, setLatitudeInput] = useState('');
   const [longitudeInput, setLongitudeInput] = useState('');
-  const [radiusInput, setRadiusInput] = useState('150');
+  const [radiusInput, setRadiusInput] = useState(String(DEFAULT_GEOFENCE_RADIUS_METERS));
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
 
   // School Theme Color
   const [primaryColorInput, setPrimaryColorInput] = useState(DEFAULT_PRIMARY_COLOR);
+  const [platformDefaultRadius, setPlatformDefaultRadius] = useState(
+    DEFAULT_GEOFENCE_RADIUS_METERS
+  );
+  const [platformDefaultColor, setPlatformDefaultColor] = useState(DEFAULT_PRIMARY_COLOR);
+
+  useEffect(() => {
+    if (!visible) return;
+    let active = true;
+    loadPlatformDefaults().then((defaults) => {
+      if (!active) return;
+      setPlatformDefaultRadius(defaults.defaultGeofenceRadiusMeters);
+      setPlatformDefaultColor(defaults.defaultPrimaryColor);
+      setRadiusInput(String(defaults.defaultGeofenceRadiusMeters));
+      setPrimaryColorInput(defaults.defaultPrimaryColor);
+    });
+    return () => {
+      active = false;
+    };
+  }, [visible]);
 
   // Head Details
   const [headFullName, setHeadFullName] = useState('');
@@ -86,15 +110,16 @@ export function RegisterSchoolModal({
 
   const resetForm = () => {
     setName('');
+    setInitials('');
     setRegistrationNumber('');
     setSchoolType('HIGH_SCHOOL');
     setLocation('');
     setInitialStatus('ACTIVE');
     setLatitudeInput('');
     setLongitudeInput('');
-    setRadiusInput('150');
+    setRadiusInput(String(platformDefaultRadius));
     setGpsFeedback(null);
-    setPrimaryColorInput(DEFAULT_PRIMARY_COLOR);
+    setPrimaryColorInput(platformDefaultColor);
     setHeadFullName('');
     setHeadEmail('');
     setHeadPhone('');
@@ -141,6 +166,11 @@ export function RegisterSchoolModal({
   const handleSubmit = async () => {
     if (!name.trim()) {
       setError('Enter the school name.');
+      return;
+    }
+    const cleanedInitials = initials.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanedInitials.length < 2 || cleanedInitials.length > 10) {
+      setError('Enter School Initials (2–10 letters/digits, e.g. FHS, TUS, MZP).');
       return;
     }
     if (!registrationNumber.trim()) {
@@ -197,6 +227,7 @@ export function RegisterSchoolModal({
     try {
       const result = await adminApi.registerSchool({
         name: name.trim(),
+        initials: cleanedInitials,
         registrationNumber: registrationNumber.trim(),
         schoolType,
         location: location.trim() || undefined,
@@ -406,6 +437,21 @@ export function RegisterSchoolModal({
                 onChangeText={setName}
                 placeholder="School Name (e.g. Tushakunda High School)"
                 placeholderTextColor={colors.textSecondary}
+                style={[
+                  styles.input,
+                  { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+                ]}
+              />
+
+              <TextInput
+                value={initials}
+                onChangeText={(text) =>
+                  setInitials(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
+                }
+                placeholder="School Initials for Student IDs (e.g. FHS, TUS, MZP)"
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="characters"
+                maxLength={10}
                 style={[
                   styles.input,
                   { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },

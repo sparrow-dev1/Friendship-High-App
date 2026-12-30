@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,68 +10,180 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { adminApi, headApi, supportApi } from '../api/endpoints';
+import { adminApi, authApi, headApi, supportApi } from '../api/endpoints';
 import {
   AssignableLeadershipRole,
+  HeadSchoolProfileResponse,
   PlatformStatusResponse,
   StaffMemberResponse,
   SupportRequestItem,
 } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { formatRoleLabel, isSuperAdminRole } from '../auth/roleTabs';
+import {
+  formatRoleLabel,
+  isHeadOrDeputyRole,
+  isHeadRole,
+  isSuperAdminRole,
+} from '../auth/roleTabs';
 import { SkeletonCard } from '../components/SkeletonCard';
-import { DEFAULT_API_BASE_URL, getApiBaseUrl, saveApiBaseUrl } from '../config';
 import { useTheme } from '../theme/ThemeContext';
-import { RADII, SPACING, TYPOGRAPHY } from '../theme/tokens';
+import {
+  DEFAULT_PRIMARY_COLOR,
+  isValidHexColor,
+  normalizeHexColor,
+  RADII,
+  SCHOOL_THEME_PRESETS,
+  SPACING,
+  TYPOGRAPHY,
+} from '../theme/tokens';
+import {
+  DEFAULT_GEOFENCE_RADIUS_METERS,
+  FALLBACK_PLATFORM_DEFAULTS,
+  getAppVersionMetadata,
+  loadPlatformDefaults,
+  savePlatformDefaults,
+} from '../utils/platformDefaults';
 
-const LEADERSHIP_ROLES: { value: AssignableLeadershipRole; label: string }[] = [
+const HEAD_LEADERSHIP_ROLES: { value: AssignableLeadershipRole; label: string }[] = [
   { value: 'DEPUTY_HEAD', label: 'Deputy Head' },
-  { value: 'SENIOR_MASTER', label: 'Senior Master' },
+  { value: 'SENIOR_MASTER', label: 'Senior Teacher' },
   { value: 'BURSAR', label: 'Bursar' },
   { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
 ];
 
+const DEPUTY_LEADERSHIP_ROLES: { value: AssignableLeadershipRole; label: string }[] = [
+  { value: 'SENIOR_MASTER', label: 'Senior Teacher' },
+  { value: 'BURSAR', label: 'Bursar' },
+  { value: 'ACCOUNTS_CLERK', label: 'Accounts Clerk' },
+];
+
+const MIN_PASSWORD_LENGTH = 8;
+
 export function SettingsScreen() {
   const { colors, isDark, toggleMode } = useTheme();
   const { user, logout } = useAuth();
-  const isHead = user?.primaryRole === 'HEAD';
+  const isHead = isHeadRole(user?.primaryRole);
+  const isHeadOrDeputy = isHeadOrDeputyRole(user?.primaryRole);
   const isAdmin = isSuperAdminRole(user?.primaryRole);
 
-  // Super Admin Platform Controls state
+  const appMeta = useMemo(() => getAppVersionMetadata(), []);
+
+  // Super Admin Platform Controls & Health state
   const [platformStatus, setPlatformStatus] = useState<PlatformStatusResponse | null>(null);
   const [loadingPlatform, setLoadingPlatform] = useState(false);
+  const [refreshingHealth, setRefreshingHealth] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
+  const [lastHealthCheckedAt, setLastHealthCheckedAt] = useState<string | null>(null);
+  const [healthLatencyMs, setHealthLatencyMs] = useState<number | null>(null);
+
+  // Maintenance Notice state
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [maintenanceBanner, setMaintenanceBanner] = useState('');
   const [savingPlatform, setSavingPlatform] = useState(false);
   const [platformNotice, setPlatformNotice] = useState<string | null>(null);
 
+  // Platform Defaults state (Default Geofence Radius & Default Theme Color)
+  const [defaultRadiusInput, setDefaultRadiusInput] = useState(
+    String(DEFAULT_GEOFENCE_RADIUS_METERS)
+  );
+  const [defaultColorInput, setDefaultColorInput] = useState(DEFAULT_PRIMARY_COLOR);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [defaultsFeedback, setDefaultsFeedback] = useState<{
+    text: string;
+    isError: boolean;
+  } | null>(null);
+
+  // Head & Deputy School Profile & Active Term state
+  const [schoolProfile, setSchoolProfile] = useState<HeadSchoolProfileResponse | null>(null);
+  const [editInitialsModal, setEditInitialsModal] = useState(false);
+  const [initialsInput, setInitialsInput] = useState('');
+  const [savingSchoolProfile, setSavingSchoolProfile] = useState(false);
+  const [schoolProfileNotice, setSchoolProfileNotice] = useState<string | null>(null);
+
+  // Change Password state (collapsible + 8-char + confirm, available to all users)
+  const [passwordExpanded, setPasswordExpanded] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
-  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPwd, setChangingPwd] = useState(false);
   const [pwdFeedback, setPwdFeedback] = useState<{ text: string; isError: boolean } | null>(null);
+
+  const formatCheckedTime = (date: Date) =>
+    date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  const fetchPlatformHealth = useCallback(async (isManualRefresh: boolean) => {
+    if (isManualRefresh) {
+      setRefreshingHealth(true);
+    } else {
+      setLoadingPlatform(true);
+    }
+    setHealthError(null);
+    const startedAt = Date.now();
+    try {
+      const res = await adminApi.getPlatformStatus();
+      const elapsed = Date.now() - startedAt;
+      setPlatformStatus(res);
+      setHealthLatencyMs(elapsed);
+      setLastHealthCheckedAt(formatCheckedTime(new Date()));
+      setMaintenanceMode(res.maintenanceMode);
+      setMaintenanceBanner(res.maintenanceBanner ?? '');
+
+      if (
+        typeof res.defaultGeofenceRadiusMeters === 'number' &&
+        res.defaultGeofenceRadiusMeters >= 10
+      ) {
+        const syncedColor =
+          res.defaultPrimaryColor && isValidHexColor(res.defaultPrimaryColor)
+            ? normalizeHexColor(res.defaultPrimaryColor)
+            : DEFAULT_PRIMARY_COLOR;
+        setDefaultRadiusInput(String(res.defaultGeofenceRadiusMeters));
+        setDefaultColorInput(syncedColor);
+        await savePlatformDefaults({
+          defaultGeofenceRadiusMeters: res.defaultGeofenceRadiusMeters,
+          defaultPrimaryColor: syncedColor,
+        });
+      }
+    } catch (err) {
+      setHealthLatencyMs(null);
+      setLastHealthCheckedAt(formatCheckedTime(new Date()));
+      setHealthError(
+        err instanceof Error ? err.message : 'Unable to reach backend health endpoint.'
+      );
+    } finally {
+      setLoadingPlatform(false);
+      setRefreshingHealth(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
-    setLoadingPlatform(true);
-    adminApi
-      .getPlatformStatus()
-      .then((res) => {
-        if (!active) return;
-        setPlatformStatus(res);
-        setMaintenanceMode(res.maintenanceMode);
-        setMaintenanceBanner(res.maintenanceBanner ?? '');
-      })
-      .catch(() => {
-        // Non-blocking on initial render
-      })
-      .finally(() => {
-        if (active) setLoadingPlatform(false);
-      });
+    loadPlatformDefaults().then((stored) => {
+      if (!active) return;
+      setDefaultRadiusInput(String(stored.defaultGeofenceRadiusMeters));
+      setDefaultColorInput(stored.defaultPrimaryColor);
+    });
+    void fetchPlatformHealth(false);
     return () => {
       active = false;
     };
-  }, [isAdmin]);
+  }, [isAdmin, fetchPlatformHealth]);
+
+  useEffect(() => {
+    if (!isHeadOrDeputy) return;
+    let active = true;
+    headApi
+      .getSchoolProfile()
+      .then((res) => {
+        if (!active) return;
+        setSchoolProfile(res);
+        setInitialsInput(res.initials);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isHeadOrDeputy]);
 
   const handleToggleMaintenance = async (next: boolean) => {
     setMaintenanceMode(next);
@@ -111,23 +223,161 @@ export function SettingsScreen() {
     }
   };
 
-  const handleChangeOwnPassword = async () => {
-    if (!currentPassword || newAdminPassword.trim().length < 6) {
-      setPwdFeedback({
-        text: 'Enter your current password and a new password (min 6 characters).',
+  const handleSavePlatformDefaults = async () => {
+    const parsedRadius = Number.parseInt(defaultRadiusInput.trim(), 10);
+    if (!Number.isFinite(parsedRadius) || parsedRadius < 10 || parsedRadius > 10000) {
+      setDefaultsFeedback({
+        text: 'Default geofence radius must be between 10 and 10,000 meters.',
         isError: true,
       });
       return;
     }
+    const trimmedColor = defaultColorInput.trim();
+    if (!isValidHexColor(trimmedColor)) {
+      setDefaultsFeedback({
+        text: 'Enter a valid 6-digit hex color (e.g. #DC2626).',
+        isError: true,
+      });
+      return;
+    }
+    const normalizedColor = normalizeHexColor(trimmedColor);
+
+    setSavingDefaults(true);
+    setDefaultsFeedback(null);
+    try {
+      await savePlatformDefaults({
+        defaultGeofenceRadiusMeters: parsedRadius,
+        defaultPrimaryColor: normalizedColor,
+      });
+      setDefaultRadiusInput(String(parsedRadius));
+      setDefaultColorInput(normalizedColor);
+
+      try {
+        const updated = await adminApi.updatePlatformSettings({
+          defaultGeofenceRadiusMeters: parsedRadius,
+          defaultPrimaryColor: normalizedColor,
+        });
+        setPlatformStatus(updated);
+      } catch {
+        // Local persistence still succeeds cleanly
+      }
+
+      setDefaultsFeedback({
+        text: `Saved onboarding defaults (${parsedRadius}m · ${normalizedColor}).`,
+        isError: false,
+      });
+    } catch (err) {
+      setDefaultsFeedback({
+        text: err instanceof Error ? err.message : 'Unable to save platform defaults.',
+        isError: true,
+      });
+    } finally {
+      setSavingDefaults(false);
+    }
+  };
+
+  const handleResetPlatformDefaults = async () => {
+    setDefaultRadiusInput(String(FALLBACK_PLATFORM_DEFAULTS.defaultGeofenceRadiusMeters));
+    setDefaultColorInput(FALLBACK_PLATFORM_DEFAULTS.defaultPrimaryColor);
+    setSavingDefaults(true);
+    setDefaultsFeedback(null);
+    try {
+      await savePlatformDefaults(FALLBACK_PLATFORM_DEFAULTS);
+      try {
+        const updated = await adminApi.updatePlatformSettings({
+          defaultGeofenceRadiusMeters: FALLBACK_PLATFORM_DEFAULTS.defaultGeofenceRadiusMeters,
+          defaultPrimaryColor: FALLBACK_PLATFORM_DEFAULTS.defaultPrimaryColor,
+        });
+        setPlatformStatus(updated);
+      } catch {
+        // Local reset still succeeds cleanly
+      }
+      setDefaultsFeedback({
+        text: `Reset to ${DEFAULT_GEOFENCE_RADIUS_METERS}m and ${DEFAULT_PRIMARY_COLOR}.`,
+        isError: false,
+      });
+    } finally {
+      setSavingDefaults(false);
+    }
+  };
+
+  const handleSaveSchoolInitials = async () => {
+    if (!isHead) return;
+    const cleaned = initialsInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleaned.length < 2 || cleaned.length > 10) {
+      setSchoolProfileNotice('School initials must be 2–10 letters/digits (e.g. FHS).');
+      return;
+    }
+    setSavingSchoolProfile(true);
+    setSchoolProfileNotice(null);
+    try {
+      const updated = await headApi.updateSchoolProfile({ initials: cleaned });
+      setSchoolProfile(updated);
+      setInitialsInput(updated.initials);
+      setEditInitialsModal(false);
+      setSchoolProfileNotice(`Updated student ID prefix to ${updated.initials}.`);
+    } catch (err) {
+      setSchoolProfileNotice(
+        err instanceof Error ? err.message : 'Unable to update school initials.'
+      );
+    } finally {
+      setSavingSchoolProfile(false);
+    }
+  };
+
+  // Inline live password validation errors while typing
+  const trimmedNewPassword = newPassword.trim();
+  const trimmedConfirmPassword = confirmPassword.trim();
+  const inlineNewPwdError =
+    trimmedNewPassword.length > 0 && trimmedNewPassword.length < MIN_PASSWORD_LENGTH
+      ? `Password must be at least ${MIN_PASSWORD_LENGTH} characters (${trimmedNewPassword.length}/${MIN_PASSWORD_LENGTH}).`
+      : null;
+  const inlineConfirmPwdError =
+    trimmedConfirmPassword.length > 0 && trimmedConfirmPassword !== trimmedNewPassword
+      ? 'Confirm password does not match new password.'
+      : null;
+
+  const handleChangeOwnPassword = async () => {
+    if (!currentPassword) {
+      setPwdFeedback({
+        text: 'Enter your current password.',
+        isError: true,
+      });
+      return;
+    }
+    if (trimmedNewPassword.length < MIN_PASSWORD_LENGTH) {
+      setPwdFeedback({
+        text: `New password must be at least ${MIN_PASSWORD_LENGTH} characters.`,
+        isError: true,
+      });
+      return;
+    }
+    if (trimmedNewPassword !== trimmedConfirmPassword) {
+      setPwdFeedback({
+        text: 'Confirm password does not match new password.',
+        isError: true,
+      });
+      return;
+    }
+    if (trimmedNewPassword === currentPassword) {
+      setPwdFeedback({
+        text: 'New password must be different from your current password.',
+        isError: true,
+      });
+      return;
+    }
+
     setChangingPwd(true);
     setPwdFeedback(null);
     try {
-      const msg = await adminApi.changeOwnPassword({
-        currentPassword,
-        newPassword: newAdminPassword.trim(),
-      });
+      const payload = { currentPassword, newPassword: trimmedNewPassword };
+      const msg = isAdmin
+        ? await adminApi.changeOwnPassword(payload)
+        : await authApi.changePassword(payload);
       setCurrentPassword('');
-      setNewAdminPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordExpanded(false);
       setPwdFeedback({ text: msg, isError: false });
     } catch (err) {
       setPwdFeedback({
@@ -184,9 +434,6 @@ export function SettingsScreen() {
     }
   };
 
-  const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [staffList, setStaffList] = useState<StaffMemberResponse[]>([]);
   const [loadingStaff, setLoadingStaff] = useState(false);
@@ -202,7 +449,15 @@ export function SettingsScreen() {
     setLoadingStaff(true);
     try {
       const list = await headApi.listStaff();
-      setStaffList(list.filter((s) => s.username !== user?.username));
+      setStaffList(
+        list.filter((s) => {
+          if (s.username === user?.username) return false;
+          if (!isHead && (s.roles.includes('DEPUTY_HEAD') || s.roles.includes('DEPUTY'))) {
+            return false;
+          }
+          return true;
+        })
+      );
     } catch (err) {
       setRoleError(err instanceof Error ? err.message : 'Unable to load staff list.');
     } finally {
@@ -227,17 +482,12 @@ export function SettingsScreen() {
     }
   };
 
-  const handleSaveApiUrl = async () => {
-    const normalized = await saveApiBaseUrl(apiUrl);
-    setApiUrl(normalized);
-    setSavedNotice(`Saved: ${normalized}`);
-  };
+  const defaultColorPreview = isValidHexColor(defaultColorInput)
+    ? normalizeHexColor(defaultColorInput)
+    : DEFAULT_PRIMARY_COLOR;
 
-  const handleResetApiUrl = async () => {
-    const normalized = await saveApiBaseUrl(DEFAULT_API_BASE_URL);
-    setApiUrl(normalized);
-    setSavedNotice(`Reset to ${normalized}`);
-  };
+  const isApiHealthy = !healthError && (platformStatus?.apiStatus ?? 'UP') === 'UP';
+  const roleOptions = isHead ? HEAD_LEADERSHIP_ROLES : DEPUTY_LEADERSHIP_ROLES;
 
   return (
     <ScrollView
@@ -269,6 +519,64 @@ export function SettingsScreen() {
         </Text>
       </View>
 
+      {/* School Profile & Active Term (Head & Deputy) */}
+      {isHeadOrDeputy ? (
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <View style={styles.rowBetween}>
+            <Text style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}>
+              SCHOOL PROFILE &amp; ACTIVE TERM
+            </Text>
+            {isHead && schoolProfile ? (
+              <Pressable
+                onPress={() => setEditInitialsModal(true)}
+                style={[
+                  styles.inlineActionBtn,
+                  { borderColor: colors.border, backgroundColor: colors.background },
+                ]}
+              >
+                <Ionicons name="create-outline" size={14} color={colors.textPrimary} />
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                  Edit Initials
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {schoolProfile ? (
+            <View style={{ gap: 4 }}>
+              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+                {schoolProfile.schoolName} ({schoolProfile.initials})
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                Student ID Prefix: {schoolProfile.initials} · Active Term:{' '}
+                {schoolProfile.activeTermName}
+              </Text>
+              {schoolProfile.activeTermStartDate && schoolProfile.activeTermEndDate ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Term Dates: {schoolProfile.activeTermStartDate} →{' '}
+                  {schoolProfile.activeTermEndDate}
+                  {schoolProfile.activeTermLocked ? ' (Locked)' : ''}
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              {user?.schoolName ?? 'School'} · Loading active term details...
+            </Text>
+          )}
+          {schoolProfileNotice ? (
+            <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>
+              {schoolProfileNotice}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
       {/* SUPER ADMIN PLATFORM CONTROLS */}
       {isAdmin ? (
         <>
@@ -279,24 +587,58 @@ export function SettingsScreen() {
               { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            <Text
-              style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
-            >
-              PLATFORM &amp; INTEGRATIONS HEALTH
-            </Text>
+            <View style={styles.rowBetween}>
+              <Text
+                style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
+              >
+                PLATFORM &amp; INTEGRATIONS HEALTH
+              </Text>
+              <Pressable
+                disabled={refreshingHealth || loadingPlatform}
+                onPress={() => void fetchPlatformHealth(true)}
+                style={({ pressed }) => [
+                  styles.inlineActionBtn,
+                  {
+                    borderColor: colors.border,
+                    backgroundColor: colors.background,
+                    opacity: refreshingHealth || loadingPlatform ? 0.6 : pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Ionicons name="refresh-outline" size={14} color={colors.textPrimary} />
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: colors.textPrimary, fontWeight: '600' },
+                  ]}
+                >
+                  {refreshingHealth ? 'Refreshing...' : 'Refresh Health'}
+                </Text>
+              </Pressable>
+            </View>
+
             {loadingPlatform && !platformStatus ? (
               <SkeletonCard height={80} />
             ) : (
               <View style={{ gap: 8 }}>
                 <View style={styles.rowBetween}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Ionicons name="checkmark-circle" size={16} color="#16A34A" />
+                    <Ionicons
+                      name={isApiHealthy ? 'checkmark-circle' : 'alert-circle'}
+                      size={16}
+                      color={isApiHealthy ? '#16A34A' : colors.error}
+                    />
                     <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary }]}>
                       Spring Boot API &amp; PostgreSQL
                     </Text>
                   </View>
-                  <Text style={[TYPOGRAPHY.caption, { color: '#16A34A', fontWeight: '700' }]}>
-                    {platformStatus?.apiStatus ?? 'UP'}
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      { color: isApiHealthy ? '#16A34A' : colors.error, fontWeight: '700' },
+                    ]}
+                  >
+                    {healthError ? 'UNREACHABLE' : (platformStatus?.apiStatus ?? 'UP')}
                   </Text>
                 </View>
 
@@ -348,14 +690,192 @@ export function SettingsScreen() {
                   </Text>
                 </View>
 
-                {platformStatus ? (
-                  <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                    Active Tenants: {platformStatus.activeSchools} / {platformStatus.totalSchools}{' '}
-                    schools
+                {healthError ? (
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>
+                    {healthError}
                   </Text>
                 ) : null}
+
+                <View style={styles.rowBetween}>
+                  {platformStatus ? (
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Active Tenants: {platformStatus.activeSchools} / {platformStatus.totalSchools}{' '}
+                      schools
+                    </Text>
+                  ) : (
+                    <View />
+                  )}
+                  {lastHealthCheckedAt ? (
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Checked {lastHealthCheckedAt}
+                      {healthLatencyMs !== null ? ` (${healthLatencyMs}ms)` : ''}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
             )}
+          </View>
+
+          {/* Platform Defaults */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text
+              style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
+            >
+              ONBOARDING PRESETS
+            </Text>
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Platform Defaults
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Pre-filled values when registering new tenant schools.
+            </Text>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Default Geofence Radius (meters)
+              </Text>
+              <TextInput
+                value={defaultRadiusInput}
+                onChangeText={(text) => {
+                  setDefaultRadiusInput(text.replace(/[^0-9]/g, ''));
+                  setDefaultsFeedback(null);
+                }}
+                placeholder={String(DEFAULT_GEOFENCE_RADIUS_METERS)}
+                placeholderTextColor={colors.textSecondary}
+                keyboardType="number-pad"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Default Platform Theme Color
+              </Text>
+              <View style={styles.swatchRow}>
+                {SCHOOL_THEME_PRESETS.map((preset) => {
+                  const selected =
+                    normalizeHexColor(defaultColorInput) === normalizeHexColor(preset.hex);
+                  return (
+                    <Pressable
+                      key={preset.hex}
+                      onPress={() => {
+                        setDefaultColorInput(preset.hex);
+                        setDefaultsFeedback(null);
+                      }}
+                      style={[
+                        styles.swatchChip,
+                        {
+                          borderColor: selected ? colors.textPrimary : colors.border,
+                          backgroundColor: colors.background,
+                          borderWidth: selected ? 2 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.swatchDot, { backgroundColor: preset.hex }]} />
+                      <Text
+                        style={[
+                          TYPOGRAPHY.caption,
+                          {
+                            color: colors.textPrimary,
+                            fontWeight: selected ? '700' : '500',
+                          },
+                        ]}
+                      >
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.hexInputRow}>
+                <View
+                  style={[
+                    styles.colorPreviewBox,
+                    { backgroundColor: defaultColorPreview, borderColor: colors.border },
+                  ]}
+                />
+                <TextInput
+                  value={defaultColorInput}
+                  onChangeText={(text) => {
+                    setDefaultColorInput(text);
+                    setDefaultsFeedback(null);
+                  }}
+                  placeholder={DEFAULT_PRIMARY_COLOR}
+                  placeholderTextColor={colors.textSecondary}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  maxLength={7}
+                  style={[
+                    styles.input,
+                    styles.hexInput,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.buttonRow}>
+              <Pressable
+                disabled={savingDefaults}
+                onPress={() => void handleSavePlatformDefaults()}
+                style={[
+                  styles.primaryButton,
+                  {
+                    backgroundColor: colors.primaryButtonBg,
+                    opacity: savingDefaults ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    { color: colors.primaryButtonText, fontWeight: '700' },
+                  ]}
+                >
+                  {savingDefaults ? 'Saving...' : 'Save Defaults'}
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={savingDefaults}
+                onPress={() => void handleResetPlatformDefaults()}
+                style={[
+                  styles.secondaryButton,
+                  { borderColor: colors.border, opacity: savingDefaults ? 0.65 : 1 },
+                ]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>
+                  Reset (150m · #DC2626)
+                </Text>
+              </Pressable>
+            </View>
+
+            {defaultsFeedback ? (
+              <Text
+                style={[
+                  TYPOGRAPHY.caption,
+                  { color: defaultsFeedback.isError ? colors.error : colors.successText },
+                ]}
+              >
+                {defaultsFeedback.text}
+              </Text>
+            ) : null}
           </View>
 
           {/* Platform Maintenance Banner Toggle */}
@@ -420,25 +940,60 @@ export function SettingsScreen() {
               </Text>
             ) : null}
           </View>
+        </>
+      ) : null}
 
-          {/* Super Admin Password Management */}
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
+      {/* Change Password (All Authenticated Users — Collapsible + 8-char + Confirm) */}
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+      >
+        <Pressable
+          onPress={() => {
+            setPasswordExpanded((prev) => !prev);
+            setPwdFeedback(null);
+          }}
+          style={styles.rowBetween}
+        >
+          <View style={styles.flex}>
             <Text
               style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}
             >
-              SUPER ADMIN SECURITY
+              SECURITY
             </Text>
             <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
               Change Password
             </Text>
+          </View>
+          <View
+            style={[
+              styles.inlineActionBtn,
+              { borderColor: colors.border, backgroundColor: colors.background },
+            ]}
+          >
+            <Ionicons
+              name={passwordExpanded ? 'chevron-up-outline' : 'lock-closed-outline'}
+              size={14}
+              color={colors.textPrimary}
+            />
+            <Text
+              style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '600' }]}
+            >
+              {passwordExpanded ? 'Hide' : 'Update'}
+            </Text>
+          </View>
+        </Pressable>
+
+        {passwordExpanded ? (
+          <View style={{ gap: SPACING.sm, marginTop: 4 }}>
             <TextInput
               value={currentPassword}
-              onChangeText={setCurrentPassword}
+              onChangeText={(text) => {
+                setCurrentPassword(text);
+                setPwdFeedback(null);
+              }}
               placeholder="Current password"
               placeholderTextColor={colors.textSecondary}
               secureTextEntry
@@ -452,22 +1007,61 @@ export function SettingsScreen() {
                 },
               ]}
             />
-            <TextInput
-              value={newAdminPassword}
-              onChangeText={setNewAdminPassword}
-              placeholder="New password (min 6 characters)"
-              placeholderTextColor={colors.textSecondary}
-              secureTextEntry
-              autoCapitalize="none"
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
-              ]}
-            />
+
+            <View style={{ gap: 4 }}>
+              <TextInput
+                value={newPassword}
+                onChangeText={(text) => {
+                  setNewPassword(text);
+                  setPwdFeedback(null);
+                }}
+                placeholder={`New password (min ${MIN_PASSWORD_LENGTH} characters)`}
+                placeholderTextColor={colors.textSecondary}
+                secureTextEntry
+                autoCapitalize="none"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: inlineNewPwdError ? colors.error : colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+              {inlineNewPwdError ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>
+                  {inlineNewPwdError}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={{ gap: 4 }}>
+              <TextInput
+                value={confirmPassword}
+                onChangeText={(text) => {
+                  setConfirmPassword(text);
+                  setPwdFeedback(null);
+                }}
+                placeholder="Confirm new password"
+                placeholderTextColor={colors.textSecondary}
+                secureTextEntry
+                autoCapitalize="none"
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: inlineConfirmPwdError ? colors.error : colors.border,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+              {inlineConfirmPwdError ? (
+                <Text style={[TYPOGRAPHY.caption, { color: colors.error }]}>
+                  {inlineConfirmPwdError}
+                </Text>
+              ) : null}
+            </View>
+
             <Pressable
               disabled={changingPwd}
               onPress={() => void handleChangeOwnPassword()}
@@ -480,23 +1074,29 @@ export function SettingsScreen() {
                 },
               ]}
             >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
-                {changingPwd ? 'Updating...' : 'Update Password'}
-              </Text>
-            </Pressable>
-            {pwdFeedback ? (
               <Text
                 style={[
                   TYPOGRAPHY.caption,
-                  { color: pwdFeedback.isError ? colors.error : colors.successText },
+                  { color: colors.primaryButtonText, fontWeight: '700' },
                 ]}
               >
-                {pwdFeedback.text}
+                {changingPwd ? 'Updating...' : 'Update Password'}
               </Text>
-            ) : null}
+            </Pressable>
           </View>
-        </>
-      ) : null}
+        ) : null}
+
+        {pwdFeedback ? (
+          <Text
+            style={[
+              TYPOGRAPHY.caption,
+              { color: pwdFeedback.isError ? colors.error : colors.successText },
+            ]}
+          >
+            {pwdFeedback.text}
+          </Text>
+        ) : null}
+      </View>
 
       {/* Appearance Card */}
       <View
@@ -522,8 +1122,8 @@ export function SettingsScreen() {
         />
       </View>
 
-      {/* Assign Leadership Roles (HEAD only) */}
-      {isHead ? (
+      {/* Assign Leadership Roles (HEAD & DEPUTY; DEPUTY role assignment restricted to HEAD) */}
+      {isHeadOrDeputy ? (
         <View
           style={[
             styles.card,
@@ -536,68 +1136,15 @@ export function SettingsScreen() {
                 Assign Leadership Roles
               </Text>
               <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                Assign Deputy Head, Senior Master, Bursar, or Accounts Clerk
+                {isHead
+                  ? 'Assign Deputy Head, Senior Teacher, Bursar, or Accounts Clerk'
+                  : 'Assign Senior Teacher, Bursar, or Accounts Clerk'}
               </Text>
             </View>
             <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab }]}>Manage →</Text>
           </Pressable>
           {roleNotice ? (
             <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>{roleNotice}</Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      {/* Backend API URL Editor (Development Only) */}
-      {__DEV__ ? (
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Text style={[TYPOGRAPHY.caption, styles.sectionLabel, { color: colors.textSecondary }]}>
-            BACKEND API URL
-          </Text>
-          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-            Use your machine&apos;s LAN IP when testing on a physical device.
-          </Text>
-          <TextInput
-            value={apiUrl}
-            onChangeText={(text) => {
-              setApiUrl(text);
-              setSavedNotice(null);
-            }}
-            placeholder={DEFAULT_API_BASE_URL}
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.inputBg,
-                borderColor: colors.border,
-                color: colors.textPrimary,
-              },
-            ]}
-          />
-          <View style={styles.buttonRow}>
-            <Pressable
-              onPress={() => void handleSaveApiUrl()}
-              style={[styles.primaryButton, { backgroundColor: colors.primaryButtonBg }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText }]}>
-                Save URL
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void handleResetApiUrl()}
-              style={[styles.secondaryButton, { borderColor: colors.border }]}
-            >
-              <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Reset Default</Text>
-            </Pressable>
-          </View>
-          {savedNotice ? (
-            <Text style={[TYPOGRAPHY.caption, { color: colors.successText }]}>{savedNotice}</Text>
           ) : null}
         </View>
       ) : null}
@@ -637,6 +1184,13 @@ export function SettingsScreen() {
         </View>
       ) : null}
 
+      {/* Subtle App Version Footer */}
+      <View style={styles.versionFooter}>
+        <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+          App Version {appMeta.version} · {appMeta.buildProfile}
+        </Text>
+      </View>
+
       {/* Sign Out */}
       <Pressable
         onPress={() => void logout()}
@@ -650,6 +1204,66 @@ export function SettingsScreen() {
       >
         <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.error }]}>Sign Out</Text>
       </Pressable>
+
+      {/* Edit School Initials Modal (HEAD only) */}
+      <Modal
+        visible={editInitialsModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditInitialsModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setEditInitialsModal(false)} />
+          <View
+            style={[
+              styles.modalSheet,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
+              Edit School Initials
+            </Text>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+              Used as the prefix for auto-generated Student IDs (e.g. FHS).
+            </Text>
+            <TextInput
+              value={initialsInput}
+              onChangeText={(text) =>
+                setInitialsInput(text.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
+              }
+              placeholder="FHS"
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="characters"
+              maxLength={10}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+            <View style={styles.buttonRow}>
+              <Pressable
+                onPress={() => setEditInitialsModal(false)}
+                style={[styles.secondaryButton, { borderColor: colors.border }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                disabled={savingSchoolProfile}
+                onPress={() => void handleSaveSchoolInitials()}
+                style={[styles.primaryButton, { backgroundColor: colors.primaryButtonBg }]}
+              >
+                <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                  {savingSchoolProfile ? 'Saving...' : 'Save Initials'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Report Issue to Admin Modal */}
       <Modal
@@ -875,7 +1489,7 @@ export function SettingsScreen() {
                       2. Assign role to {selectedStaff.fullName}
                     </Text>
                     <View style={styles.roleChipsRow}>
-                      {LEADERSHIP_ROLES.map((item) => (
+                      {roleOptions.map((item) => (
                         <Pressable
                           key={item.value}
                           disabled={assigningRole}
@@ -923,6 +1537,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: SPACING.sm,
   },
   flex: {
     flex: 1,
@@ -931,6 +1546,10 @@ const styles = StyleSheet.create({
   sectionLabel: {
     letterSpacing: 0.7,
   },
+  fieldGroup: {
+    gap: 6,
+    marginTop: 2,
+  },
   input: {
     borderWidth: 1,
     borderRadius: RADII.md,
@@ -938,8 +1557,51 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm + 2,
     fontSize: 14,
   },
+  inlineActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: RADII.sm,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: 5,
+  },
+  swatchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.xs + 2,
+  },
+  swatchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SPACING.sm + 2,
+    paddingVertical: 6,
+    borderRadius: RADII.sm,
+  },
+  swatchDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+  },
+  hexInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginTop: 2,
+  },
+  colorPreviewBox: {
+    width: 36,
+    height: 36,
+    borderRadius: RADII.sm,
+    borderWidth: 1,
+  },
+  hexInput: {
+    flex: 1,
+  },
   buttonRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: SPACING.sm,
   },
   primaryButton: {
@@ -953,12 +1615,16 @@ const styles = StyleSheet.create({
     borderRadius: RADII.sm,
     borderWidth: 1,
   },
+  versionFooter: {
+    alignItems: 'center',
+    paddingTop: SPACING.xs,
+  },
   signOutButton: {
     borderWidth: 1,
     borderRadius: RADII.md,
     paddingVertical: SPACING.md,
     alignItems: 'center',
-    marginTop: SPACING.sm,
+    marginTop: 2,
   },
   modalBackdrop: {
     flex: 1,

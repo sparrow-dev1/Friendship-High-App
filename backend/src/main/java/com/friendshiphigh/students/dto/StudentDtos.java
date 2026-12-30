@@ -89,4 +89,15 @@ public final class StudentDtos {
             EnrollmentResponse initialEnrollment
     ) {
     }
+
+    public record NextStudentIdResponse(
+            Long classId,
+            String className,
+            int formLevel,
+            String classInitial,
+            String schoolInitials,
+            int nextSequence,
+            String studentId
+    ) {
+    }
 }

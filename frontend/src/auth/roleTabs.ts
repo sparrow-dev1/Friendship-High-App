@@ -5,10 +5,12 @@ export type AppRole =
   | 'ADMIN'
   | 'HEAD'
   | 'DEPUTY_HEAD'
+  | 'DEPUTY'
   | 'ACCOUNTANT'
   | 'BURSAR'
   | 'ACCOUNTS_CLERK'
   | 'SENIOR_MASTER'
+  | 'SENIOR_TEACHER'
   | 'SENIOR_WOMAN'
   | 'HOD'
   | 'TEACHER'
@@ -21,6 +23,7 @@ export type TabKey =
   | 'SETTINGS'
   | 'ADMIN_REQUESTS'
   | 'ADMIN_USERS'
+  | 'MANAGE_SCHOOL'
   | 'FILES'
   | 'APPROVALS'
   | 'AI'
@@ -53,10 +56,12 @@ const ROLE_PRIORITY: AppRole[] = [
   'ADMIN',
   'HEAD',
   'DEPUTY_HEAD',
+  'DEPUTY',
   'ACCOUNTANT',
   'BURSAR',
   'ACCOUNTS_CLERK',
   'SENIOR_MASTER',
+  'SENIOR_TEACHER',
   'SENIOR_WOMAN',
   'HOD',
   'TEACHER',
@@ -120,19 +125,20 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
 
     case 'HEAD':
     case 'DEPUTY_HEAD':
+    case 'DEPUTY':
       return [
         HOME_TAB,
+        {
+          key: 'MANAGE_SCHOOL',
+          label: 'MANAGE SCHOOL',
+          icon: 'school-outline',
+          activeIcon: 'school',
+        },
         {
           key: 'FILES',
           label: 'FILES',
           icon: 'folder-outline',
           activeIcon: 'folder',
-        },
-        {
-          key: 'AI',
-          label: 'AI',
-          icon: 'sparkles-outline',
-          activeIcon: 'sparkles',
         },
         SETTINGS_TAB,
       ];
@@ -158,6 +164,7 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
       ];
 
     case 'SENIOR_MASTER':
+    case 'SENIOR_TEACHER':
     case 'SENIOR_WOMAN':
       return [
         HOME_TAB,
@@ -236,6 +243,14 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
 
 export function isSuperAdminRole(role?: AppRole | string | null): boolean {
   return role === 'SUPER_ADMIN' || role === 'ADMIN';
+}
+
+export function isHeadOrDeputyRole(role?: AppRole | string | null): boolean {
+  return role === 'HEAD' || role === 'DEPUTY_HEAD' || role === 'DEPUTY';
+}
+
+export function isHeadRole(role?: AppRole | string | null): boolean {
+  return role === 'HEAD';
 }
 
 export function formatRoleLabel(role: AppRole): string {

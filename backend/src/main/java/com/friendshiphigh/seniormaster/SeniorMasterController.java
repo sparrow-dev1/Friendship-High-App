@@ -41,9 +41,9 @@ import java.util.List;
 public class SeniorMasterController {
 
     private static final String READ_ROLES =
-            "hasAnyRole('SENIOR_MASTER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'HEAD')";
+            "hasAnyRole('SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'DEPUTY', 'HEAD')";
     private static final String WRITE_ROLES =
-            "hasAnyRole('SENIOR_MASTER', 'SENIOR_WOMAN', 'HEAD')";
+            "hasAnyRole('SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'DEPUTY_HEAD', 'DEPUTY', 'HEAD')";
 
     private final SeniorMasterService seniorMasterService;
 

@@ -73,7 +73,8 @@ async function fetchRoleHomeSummary(role: AppRole, fullName: string): Promise<Ho
       };
     }
 
-    case 'DEPUTY_HEAD': {
+    case 'DEPUTY_HEAD':
+    case 'DEPUTY': {
       const [hodApproved, submitted, terms, classes] = await Promise.all([
         marksApi.listAssessments({ status: 'HOD_APPROVED' }),
         marksApi.listAssessments({ status: 'SUBMITTED' }),
@@ -155,6 +156,7 @@ async function fetchRoleHomeSummary(role: AppRole, fullName: string): Promise<Ho
     }
 
     case 'SENIOR_MASTER':
+    case 'SENIOR_TEACHER':
     case 'SENIOR_WOMAN':
     case 'HOD': {
       const [submitted, terms] = await Promise.all([

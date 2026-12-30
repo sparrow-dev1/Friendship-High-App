@@ -39,6 +39,9 @@ public class School {
     @Column(name = "name", nullable = false, length = 180)
     private String name;
 
+    @Column(name = "initials", nullable = false, length = 10)
+    private String initials;
+
     @Column(name = "registration_number", unique = true, length = 60)
     private String registrationNumber;
 
@@ -93,6 +96,17 @@ public class School {
     }
 
     private void normalizeThemeAndGeofence() {
+        if (this.initials == null || this.initials.isBlank()) {
+            this.initials = deriveInitialsFromName(this.name);
+        } else {
+            String cleaned = this.initials.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            if (cleaned.length() < 2) {
+                cleaned = deriveInitialsFromName(this.name);
+            } else if (cleaned.length() > 10) {
+                cleaned = cleaned.substring(0, 10);
+            }
+            this.initials = cleaned;
+        }
         if (this.geofenceRadiusMeters == null || this.geofenceRadiusMeters <= 0) {
             this.geofenceRadiusMeters = DEFAULT_GEOFENCE_RADIUS_METERS;
         }
@@ -101,5 +115,24 @@ public class School {
         } else {
             this.primaryColor = this.primaryColor.trim().toUpperCase(Locale.ROOT);
         }
+    }
+
+    public static String deriveInitialsFromName(String schoolName) {
+        if (schoolName == null || schoolName.isBlank()) {
+            return "SCH";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String part : schoolName.trim().split("\\s+")) {
+            String alphaNum = part.replaceAll("[^A-Za-z0-9]", "");
+            if (!alphaNum.isEmpty()) {
+                sb.append(Character.toUpperCase(alphaNum.charAt(0)));
+            }
+        }
+        String res = sb.toString();
+        if (res.length() < 2) {
+            String cleaned = schoolName.trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            res = cleaned.length() >= 3 ? cleaned.substring(0, 3) : (cleaned + "HS").substring(0, 2);
+        }
+        return res.length() > 10 ? res.substring(0, 10) : res;
     }
 }

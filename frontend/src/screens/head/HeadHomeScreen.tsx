@@ -20,15 +20,16 @@ import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
 import { formatGreetingName } from '../../utils/nameUtils';
+import { isHeadRole } from '../../auth/roleTabs';
 import { AddStaffModal, AddStudentModal } from './HeadQuickAddModals';
+import { ManageStaffScreen } from './ManageStaffScreen';
 import { PeopleScreen } from './PeopleScreen';
 import { SchoolProgressScreen } from './SchoolProgressScreen';
 
-type HeadSubScreen = 'HOME' | 'SCHOOL_PROGRESS' | 'PEOPLE';
+type HeadSubScreen = 'HOME' | 'SCHOOL_PROGRESS' | 'PEOPLE' | 'MANAGE_STAFF';
 
 interface HeadHomeScreenProps {
-  onCreateReport: () => void;
-  onOpenAiPrompt: (prompt: string) => void;
+  onOpenLateMarksFollowUp: () => void;
 }
 
 function getTimeGreeting(): string {
@@ -54,9 +55,10 @@ function resolveHeadDisplayName(fullName?: string | null): string {
  * 4. Quick Actions: Add Student | Add Staff | Create Report (NO "Add Marks")
  * 5. Current Term Progress: Grouped bar chart by Form (Form 1..6) in horizontal ScrollView
  */
-export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScreenProps) {
+export function HeadHomeScreen({ onOpenLateMarksFollowUp }: HeadHomeScreenProps) {
   const { colors } = useTheme();
   const { user } = useAuth();
+  const actorIsHead = isHeadRole(user?.primaryRole);
 
   const [subScreen, setSubScreen] = useState<HeadSubScreen>('HOME');
   const [notifModalVisible, setNotifModalVisible] = useState(false);
@@ -74,20 +76,24 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
     return <SchoolProgressScreen dashboard={data} onBack={() => setSubScreen('HOME')} />;
   }
 
+  if (subScreen === 'MANAGE_STAFF') {
+    return <ManageStaffScreen onBack={() => setSubScreen('HOME')} />;
+  }
+
   if (subScreen === 'PEOPLE') {
     return (
       <PeopleScreen
         onBack={() => setSubScreen('HOME')}
         onDirectoryChanged={() => void refresh()}
-        onDraftInAi={(prompt) => {
-          setSubScreen('HOME');
-          onOpenAiPrompt(prompt);
+        onDraftInAi={() => {
+          setSubScreen('MANAGE_STAFF');
         }}
       />
     );
   }
 
   const displayName = resolveHeadDisplayName(user?.fullName);
+  const lateMarksCount = data?.lateMarksCount ?? 0;
 
   return (
     <ScrollView
@@ -100,7 +106,7 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
         <View style={styles.headerRow}>
           <View style={styles.flex}>
             <Text style={[TYPOGRAPHY.caption, styles.eyebrow, { color: colors.textSecondary }]}>
-              SCHOOL HEAD
+              {actorIsHead ? 'SCHOOL HEAD' : 'DEPUTY HEAD'}
             </Text>
             <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
               {getTimeGreeting()}, {displayName}
@@ -276,7 +282,7 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
                 </Pressable>
 
                 <Pressable
-                  onPress={onCreateReport}
+                  onPress={() => setSubScreen('MANAGE_STAFF')}
                   style={({ pressed }) => [
                     styles.quickActionBtn,
                     {
@@ -286,7 +292,7 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
                   ]}
                 >
                   <Ionicons
-                    name="document-text-outline"
+                    name="people-circle-outline"
                     size={17}
                     color={colors.primaryButtonText}
                   />
@@ -298,41 +304,49 @@ export function HeadHomeScreen({ onCreateReport, onOpenAiPrompt }: HeadHomeScree
                     ]}
                     numberOfLines={1}
                   >
-                    Create Report
+                    Manage Staff
                   </Text>
                 </Pressable>
               </View>
 
-              {/* One-Tap Monday Assembly Report */}
+              {/* Late Marks & Follow-ups Banner */}
               <Pressable
-                onPress={() => {
-                  const lowClasses = data.formProgressGroups
-                    .flatMap((g) => g.classes)
-                    .filter((c) => c.progressPct < 70)
-                    .map((c) => `${c.className} (${c.progressPct}%)`);
-                  const exComp = data.progressComponents.find((c) => c.key === 'EXERCISES');
-                  const prompt =
-                    `Draft a concise, printable Monday Assembly Report for Friendship High School (${data.termName} ${data.academicYearName}). ` +
-                    `Include: Attendance Today (Staff: ${data.staffAttendanceToday.present}/${data.staffAttendanceToday.total} present; ` +
-                    `Students: ${data.studentAttendanceToday.present}/${data.studentAttendanceToday.total} present), ` +
-                    `School Progress (${data.schoolProgressPct}% overall, Exercises: ${exComp?.scorePct ?? 0}%), ` +
-                    `and classes needing attention below 70% target: ${lowClasses.length > 0 ? lowClasses.join(', ') : 'None — all classes on track'}. ` +
-                    `Add 3 brief encouraging highlights and action points for staff and learners.`;
-                  onOpenAiPrompt(prompt);
-                }}
+                onPress={onOpenLateMarksFollowUp}
                 style={({ pressed }) => [
                   styles.assemblyBtn,
                   {
                     backgroundColor: colors.card,
-                    borderColor: colors.primaryColor,
+                    borderColor: lateMarksCount > 0 ? '#DC2626' : colors.primaryColor,
                     opacity: pressed ? 0.8 : 1,
                   },
                 ]}
               >
-                <Ionicons name="megaphone-outline" size={16} color={colors.primaryColor} />
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={17}
+                  color={lateMarksCount > 0 ? '#DC2626' : colors.primaryColor}
+                />
                 <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700', flex: 1 }]}>
-                  Monday Assembly Report
+                  Late Marks &amp; Follow-ups
                 </Text>
+                <View
+                  style={{
+                    backgroundColor: lateMarksCount > 0 ? '#FEE2E2' : colors.pillBg,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: RADII.full,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: lateMarksCount > 0 ? '#DC2626' : colors.pillText,
+                    }}
+                  >
+                    {lateMarksCount} Overdue
+                  </Text>
+                </View>
                 <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
               </Pressable>
             </View>

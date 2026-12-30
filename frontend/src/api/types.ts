@@ -663,6 +663,11 @@ export interface HeadDashboardResponse {
   staffAttendanceToday: AttendanceSummaryCount;
   formProgressGroups: FormProgressGroup[];
   notifications: HeadNotificationItem[];
+  lateMarksCount?: number;
+  passRateTargetPct?: number;
+  attendanceTargetPct?: number;
+  exerciseTargetPct?: number;
+  metricClassBreakdowns?: Record<string, ClassProgressBarItem[]>;
 }
 
 export type StaffEmploymentType = 'PERMANENT' | 'CONTRACT' | 'STUDENT_TEACHER';
@@ -757,11 +762,130 @@ export interface AttendanceTodayResponse {
 export interface CreateHeadStudentRequest {
   firstName: string;
   lastName: string;
+  classId: number;
   studentId?: string;
   gender?: string;
-  classId?: number;
+  parentFirstName?: string;
+  parentLastName?: string;
   parentName?: string;
-  parentPhone?: string;
+  parentPhone: string;
+}
+
+export interface NextStudentIdResponse {
+  classId: number;
+  className: string;
+  formLevel: number;
+  classInitial: string;
+  schoolInitials: string;
+  nextSequence: number;
+  studentId: string;
+}
+
+export interface StaffPerformanceItem {
+  userId: number;
+  fullName: string;
+  roleLabel: string;
+  department: string;
+  classesAndSubjects: string[];
+  passRatePct: number;
+  exercisesSubmittedPct: number;
+  overdueMarksCount: number;
+  attendancePct: number;
+  overallScorePct: number;
+  underperforming: boolean;
+  attentionFlags: string[];
+  lastRemindedAt: string | null;
+}
+
+export interface SendStaffReminderRequest {
+  category?: string;
+  subject: string;
+  message: string;
+}
+
+export interface StaffReminderResponse {
+  id: number;
+  recipientUserId: number;
+  recipientName: string;
+  category: string;
+  subject: string;
+  message: string;
+  sentByName: string;
+  createdAt: string;
+}
+
+export interface ManagedTermItem {
+  id: number;
+  academicYearId: number;
+  academicYearName: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  current: boolean;
+  locked: boolean;
+}
+
+export interface CreateManagedTermRequest {
+  name: string;
+  startDate: string;
+  endDate: string;
+  current: boolean;
+}
+
+export interface SchoolTargetItem {
+  id: number | null;
+  classId: number | null;
+  className: string;
+  passRateTargetPct: number;
+  attendanceTargetPct: number;
+  exerciseTargetPct: number;
+}
+
+export interface SchoolTargetsOverviewResponse {
+  schoolDefault: SchoolTargetItem;
+  classTargets: SchoolTargetItem[];
+}
+
+export interface UpsertSchoolTargetRequest {
+  classId?: number | null;
+  passRateTargetPct: number;
+  attendanceTargetPct: number;
+  exerciseTargetPct: number;
+}
+
+export interface LateMarksFollowUpItem {
+  id: string;
+  classId: number;
+  className: string;
+  subjectId: number;
+  subjectName: string;
+  teacherUserId: number | null;
+  teacherName: string;
+  issueType: string;
+  title: string;
+  detail: string;
+  enteredCount: number;
+  expectedCount: number;
+}
+
+export interface HeadSchoolProfileResponse {
+  schoolId: number;
+  schoolName: string;
+  initials: string;
+  registrationNumber: string | null;
+  location: string | null;
+  primaryColor: string;
+  geofenceRadiusMeters: number;
+  activeTermId: number | null;
+  activeTermName: string;
+  activeTermStartDate: string | null;
+  activeTermEndDate: string | null;
+  activeTermLocked: boolean;
+}
+
+export interface UpdateHeadSchoolProfileRequest {
+  initials?: string;
+  location?: string;
 }
 
 export interface CreateHeadStaffRequest {
@@ -918,6 +1042,8 @@ export interface DepartmentItem {
   id: number;
   code: string;
   name: string;
+  hodUserId?: number | null;
+  hodName?: string | null;
 }
 
 export interface AssignHodRequest {
@@ -1440,6 +1566,7 @@ export interface AdminOverviewResponse {
 export interface SchoolSummaryItem {
   id: number;
   name: string;
+  initials?: string;
   registrationNumber: string | null;
   schoolType: SchoolType | string;
   location: string | null;
@@ -1464,6 +1591,7 @@ export interface SchoolSummaryItem {
 
 export interface RegisterSchoolRequest {
   name: string;
+  initials: string;
   registrationNumber: string;
   schoolType: SchoolType;
   location?: string;
@@ -1481,6 +1609,7 @@ export interface RegisterSchoolRequest {
 
 export interface UpdateSchoolRequest {
   name?: string;
+  initials?: string;
   schoolType?: SchoolType;
   location?: string;
   latitude?: number | null;
@@ -1576,6 +1705,8 @@ export interface PlatformStatusResponse {
   geminiConfigured: boolean;
   maintenanceMode: boolean;
   maintenanceBanner: string | null;
+  defaultGeofenceRadiusMeters?: number;
+  defaultPrimaryColor?: string;
   activeSchools: number;
   totalSchools: number;
   serverTime: string;
@@ -1584,6 +1715,8 @@ export interface PlatformStatusResponse {
 export interface UpdatePlatformSettingsRequest {
   maintenanceMode?: boolean;
   maintenanceBanner?: string;
+  defaultGeofenceRadiusMeters?: number;
+  defaultPrimaryColor?: string;
 }
 
 export interface ChangeAdminPasswordRequest {

@@ -35,6 +35,9 @@ public interface EnrollmentRepository extends JpaRepository<Enrollment, Long> {
 
     long countByTermIdAndSchoolClassId(Long termId, Long classId);
 
+    @Query("select count(distinct e.student.id) from Enrollment e where e.schoolClass.id = :classId")
+    long countDistinctStudentsBySchoolClassId(@Param("classId") Long classId);
+
     /** Bulk [classId, count] for an entire term (eliminates N+1). */
     @Query("""
             select e.schoolClass.id, count(e.id)

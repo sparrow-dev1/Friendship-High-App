@@ -1,10 +1,16 @@
 package com.friendshiphigh.head.dto;
 
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 
 public final class HeadDtos {
 
@@ -92,7 +98,7 @@ public final class HeadDtos {
     ) {
     }
 
-    // ------------------------------------------------------------------ School Head Home & Drill-Downs
+    // ------------------------------------------------------------------ School Head & Deputy Shared Home & Drill-Downs
 
     public record WeightedProgressComponent(
             String key,
@@ -146,7 +152,12 @@ public final class HeadDtos {
             AttendanceSummaryCount studentAttendanceToday,
             AttendanceSummaryCount staffAttendanceToday,
             List<FormProgressGroup> formProgressGroups,
-            List<HeadNotificationItem> notifications
+            List<HeadNotificationItem> notifications,
+            int lateMarksCount,
+            int passRateTargetPct,
+            int attendanceTargetPct,
+            int exerciseTargetPct,
+            Map<String, List<ClassProgressBarItem>> metricClassBreakdowns
     ) {
     }
 
@@ -232,12 +243,16 @@ public final class HeadDtos {
     public record CreateHeadStudentRequest(
             @NotBlank(message = "First name is required")
             @Size(max = 100) String firstName,
-            @NotBlank(message = "Last name is required")
+            @NotBlank(message = "Surname is required")
             @Size(max = 100) String lastName,
+            @NotNull(message = "Class selection is required")
+            Long classId,
             @Size(max = 30) String studentId,
             @Size(max = 20) String gender,
-            Long classId,
+            @Size(max = 100) String parentFirstName,
+            @Size(max = 100) String parentLastName,
             @Size(max = 150) String parentName,
+            @NotBlank(message = "Parent phone number is required")
             @Size(max = 30) String parentPhone
     ) {
     }
@@ -272,7 +287,138 @@ public final class HeadDtos {
     ) {
     }
 
-    // ------------------------------------------------------------------ Deputy Head Dashboard
+    // ------------------------------------------------------------------ Dedicated Manage Staff (Performance & Reminders)
+
+    public record StaffPerformanceItem(
+            Long userId,
+            String fullName,
+            String roleLabel,
+            String department,
+            List<String> classesAndSubjects,
+            int passRatePct,
+            int exercisesSubmittedPct,
+            int overdueMarksCount,
+            int attendancePct,
+            int overallScorePct,
+            boolean underperforming,
+            List<String> attentionFlags,
+            String lastRemindedAt
+    ) {
+    }
+
+    public record SendStaffReminderRequest(
+            @Size(max = 40) String category,
+            @NotBlank(message = "Reminder subject is required")
+            @Size(max = 180) String subject,
+            @NotBlank(message = "Reminder message is required")
+            @Size(max = 1500) String message
+    ) {
+    }
+
+    public record StaffReminderResponse(
+            Long id,
+            Long recipientUserId,
+            String recipientName,
+            String category,
+            String subject,
+            String message,
+            String sentByName,
+            String createdAt
+    ) {
+    }
+
+    // ------------------------------------------------------------------ Manage School (Terms, Targets, Late Marks, School Profile)
+
+    public record ManagedTermItem(
+            Long id,
+            Long academicYearId,
+            String academicYearName,
+            String name,
+            LocalDate startDate,
+            LocalDate endDate,
+            boolean current,
+            boolean locked
+    ) {
+    }
+
+    public record CreateManagedTermRequest(
+            @NotBlank(message = "Term name is required (e.g. Term 1)")
+            @Size(max = 50) String name,
+            @NotNull(message = "Start date is required") LocalDate startDate,
+            @NotNull(message = "End date is required") LocalDate endDate,
+            boolean current
+    ) {
+    }
+
+    public record ToggleTermLockRequest(
+            boolean locked
+    ) {
+    }
+
+    public record SchoolTargetItem(
+            Long id,
+            Long classId,
+            String className,
+            int passRateTargetPct,
+            int attendanceTargetPct,
+            int exerciseTargetPct
+    ) {
+    }
+
+    public record UpsertSchoolTargetRequest(
+            Long classId,
+            @Min(value = 1) @Max(value = 100) int passRateTargetPct,
+            @Min(value = 1) @Max(value = 100) int attendanceTargetPct,
+            @Min(value = 1) @Max(value = 100) int exerciseTargetPct
+    ) {
+    }
+
+    public record SchoolTargetsOverviewResponse(
+            SchoolTargetItem schoolDefault,
+            List<SchoolTargetItem> classTargets
+    ) {
+    }
+
+    public record LateMarksFollowUpItem(
+            String id,
+            Long classId,
+            String className,
+            Long subjectId,
+            String subjectName,
+            Long teacherUserId,
+            String teacherName,
+            String issueType,
+            String title,
+            String detail,
+            int enteredCount,
+            int expectedCount
+    ) {
+    }
+
+    public record HeadSchoolProfileResponse(
+            Long schoolId,
+            String schoolName,
+            String initials,
+            String registrationNumber,
+            String location,
+            String primaryColor,
+            int geofenceRadiusMeters,
+            Long activeTermId,
+            String activeTermName,
+            String activeTermStartDate,
+            String activeTermEndDate,
+            boolean activeTermLocked
+    ) {
+    }
+
+    public record UpdateHeadSchoolProfileRequest(
+            @Pattern(regexp = "^[A-Za-z0-9]{2,10}$", message = "School initials must be 2–10 alphanumeric characters (e.g. FHS)")
+            String initials,
+            @Size(max = 255) String location
+    ) {
+    }
+
+    // ------------------------------------------------------------------ Deputy Head Dashboard (Legacy Support)
 
     public record ClassRegisterStatusItem(
             Long classId,

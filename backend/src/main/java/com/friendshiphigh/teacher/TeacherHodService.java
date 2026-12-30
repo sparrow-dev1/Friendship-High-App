@@ -17,7 +17,10 @@ import com.friendshiphigh.attendance.StaffAttendanceCheckin;
 import com.friendshiphigh.attendance.StaffAttendanceCheckinRepository;
 import com.friendshiphigh.audit.AuditService;
 import com.friendshiphigh.common.BadRequestException;
+import com.friendshiphigh.common.ConflictException;
 import com.friendshiphigh.common.ResourceNotFoundException;
+import com.friendshiphigh.head.StaffReminder;
+import com.friendshiphigh.head.StaffReminderRepository;
 import com.friendshiphigh.schools.School;
 import com.friendshiphigh.schools.SchoolRepository;
 import com.friendshiphigh.marks.Assessment;
@@ -34,6 +37,7 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.ClassStudentRow;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentReportRequest;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.DepartmentItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.DepartmentReportResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.HodAssessmentReviewItem;
@@ -116,6 +120,7 @@ public class TeacherHodService {
     private final SchoolRepository schoolRepository;
     private final AssessmentRepository assessmentRepository;
     private final StudentMarkRepository studentMarkRepository;
+    private final StaffReminderRepository staffReminderRepository;
     private final AuditService auditService;
 
     // ------------------------------------------------------------------ Teacher Geofenced GPS Attendance Check-In
@@ -266,9 +271,70 @@ public class TeacherHodService {
 
     @Transactional(readOnly = true)
     public List<DepartmentItem> listDepartments() {
+        List<TeacherProfile> profiles = teacherProfileRepository.findAllByOrderByIdAsc();
         return departmentRepository.findByActiveTrueOrderByNameAsc().stream()
-                .map(d -> new DepartmentItem(d.getId(), d.getCode(), d.getName()))
+                .map(d -> {
+                    TeacherProfile hodProfile = profiles.stream()
+                            .filter(tp -> tp.isHod() && tp.getUser() != null && (
+                                    Objects.equals(tp.getDepartmentId(), d.getId())
+                                            || (tp.getDepartment() != null && tp.getDepartment().equalsIgnoreCase(d.getName()))
+                            ))
+                            .findFirst()
+                            .orElse(null);
+                    return new DepartmentItem(
+                            d.getId(),
+                            d.getCode(),
+                            d.getName(),
+                            hodProfile != null ? hodProfile.getUser().getId() : null,
+                            hodProfile != null ? hodProfile.getUser().getFullName() : null
+                    );
+                })
                 .toList();
+    }
+
+    @Transactional
+    public DepartmentItem createDepartment(CreateDepartmentRequest request, Long actorUserId) {
+        String name = request.name().trim();
+        if (departmentRepository.findByNameIgnoreCase(name).isPresent()) {
+            throw new ConflictException("Department '" + name + "' already exists.");
+        }
+        String code = (request.code() != null && !request.code().isBlank())
+                ? request.code().trim().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9_]", "")
+                : name.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]+", "_").replaceAll("(^_|_$)", "");
+        if (code.isBlank()) {
+            code = "DEPT";
+        }
+        if (code.length() > 28) {
+            code = code.substring(0, 28);
+        }
+        String baseCode = code;
+        int suffix = 1;
+        while (departmentRepository.findByCodeIgnoreCase(code).isPresent()) {
+            code = baseCode + (++suffix);
+        }
+
+        Department saved = departmentRepository.save(Department.builder()
+                .code(code)
+                .name(name)
+                .active(true)
+                .build());
+
+        Long hodUserId = null;
+        String hodName = null;
+        if (request.hodUserId() != null) {
+            AssignHodResponse assigned = assignHod(
+                    request.hodUserId(),
+                    new AssignHodRequest(saved.getId(), true),
+                    actorUserId
+            );
+            hodUserId = assigned.staffUserId();
+            hodName = assigned.fullName();
+        }
+
+        auditService.log("LEADERSHIP_DEPARTMENT_CREATED", "departments", saved.getId().toString(),
+                Map.of("name", saved.getName(), "code", saved.getCode()));
+
+        return new DepartmentItem(saved.getId(), saved.getCode(), saved.getName(), hodUserId, hodName);
     }
 
     @Transactional
@@ -442,6 +508,19 @@ public class TeacherHodService {
         int totalExercisesTarget = 0;
         List<TeacherClassSummary> assignedClasses = new ArrayList<>();
         List<NextDueItem> nextDue = new ArrayList<>();
+
+        List<StaffReminder> reminders = staffReminderRepository.findByRecipientIdOrderByCreatedAtDesc(teacherUserId);
+        for (int i = 0; i < Math.min(3, reminders.size()); i++) {
+            StaffReminder rem = reminders.get(i);
+            String senderLabel = rem.getSender() != null ? rem.getSender().getFullName() : "School Leadership";
+            nextDue.add(new NextDueItem(
+                    "REMINDER",
+                    rem.getSubject(),
+                    senderLabel + ": " + rem.getMessage(),
+                    null,
+                    null
+            ));
+        }
 
         Set<Long> addedRegisterDue = new HashSet<>();
         for (Map.Entry<ClassSubjectKey, TimetableSlot> entry : uniqueClassSubjects.entrySet()) {

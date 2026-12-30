@@ -37,6 +37,7 @@ import {
   CreateDepartmentReportRequest,
   CreateHeadStaffRequest,
   CreateHeadStudentRequest,
+  CreateManagedTermRequest,
   CreateSupportIssueRequest,
   DailySummaryResponse,
   DepartmentItem,
@@ -54,16 +55,20 @@ import {
   HeadDashboardResponse,
   HeadDocumentResponse,
   HeadFolderResponse,
+  HeadSchoolProfileResponse,
   HodAssessmentReviewItem,
   HodDepartmentOverviewResponse,
+  LateMarksFollowUpItem,
   LogExerciseRequest,
   LogExerciseResponse,
   LoginRequest,
   LoginResponse,
   ManagedClassItem,
+  ManagedTermItem,
   ManualPaymentRequest,
   MarkSheetOcrResponse,
   MarksProgressResponse,
+  NextStudentIdResponse,
   OcrScanResponse,
   ParsedTimetableEntry,
   PaymentResponse,
@@ -82,8 +87,13 @@ import {
   SaveRegisterRequest,
   SaveRegisterResponse,
   SchoolClassResponse,
+  SchoolTargetItem,
+  SchoolTargetsOverviewResponse,
+  SendStaffReminderRequest,
   StaffDirectoryItem,
   StaffMemberResponse,
+  StaffPerformanceItem,
+  StaffReminderResponse,
   StudentDirectoryItem,
   StudentLedgerRow,
   StudentMarkResponse,
@@ -100,6 +110,7 @@ import {
   TermResponse,
   TimetableSlotResponse,
   TimetableUploadPreviewResponse,
+  UpdateHeadSchoolProfileRequest,
   UpdatePlatformSettingsRequest,
   UpdateSchoolRequest,
   UpdateStaffStatusRequest,
@@ -108,6 +119,7 @@ import {
   UploadFileAsset,
   UpsertClassRequest,
   UpsertExerciseTargetRequest,
+  UpsertSchoolTargetRequest,
   UpsertTimetableSlotRequest,
   UserProfileResponse,
   VerifyPaymentResponse,
@@ -164,6 +176,25 @@ export const authApi = {
       body: request,
       skipAuth: true,
     });
+  },
+
+  async changePassword(request: ChangeAdminPasswordRequest): Promise<string> {
+    const res = await apiRequest<string>('/auth/change-password', {
+      method: 'POST',
+      body: request,
+    });
+    return res.data ?? 'Password updated successfully.';
+  },
+};
+
+// ------------------------------------------------------------------ Students
+
+export const studentsApi = {
+  async getNextId(classId: number): Promise<NextStudentIdResponse> {
+    const res = await apiRequest<NextStudentIdResponse>('/students/next-id', {
+      query: { classId },
+    });
+    return unwrap(res.data, 'Unable to generate Student ID');
   },
 };
 
@@ -551,6 +582,83 @@ export const headApi = {
     });
     return unwrap(res.data, 'Failed to update student status');
   },
+
+  async getStaffPerformance(): Promise<StaffPerformanceItem[]> {
+    const res = await apiRequest<StaffPerformanceItem[]>('/head/staff-performance');
+    return res.data ?? [];
+  },
+
+  async sendStaffReminder(
+    userId: number,
+    request: SendStaffReminderRequest
+  ): Promise<StaffReminderResponse> {
+    const res = await apiRequest<StaffReminderResponse>(`/head/staff/${userId}/remind`, {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to send reminder');
+  },
+
+  async listManagedTerms(): Promise<ManagedTermItem[]> {
+    const res = await apiRequest<ManagedTermItem[]>('/head/terms');
+    return res.data ?? [];
+  },
+
+  async createManagedTerm(request: CreateManagedTermRequest): Promise<ManagedTermItem> {
+    const res = await apiRequest<ManagedTermItem>('/head/terms', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to create term');
+  },
+
+  async activateManagedTerm(termId: number): Promise<ManagedTermItem> {
+    const res = await apiRequest<ManagedTermItem>(`/head/terms/${termId}/activate`, {
+      method: 'PATCH',
+    });
+    return unwrap(res.data, 'Failed to set active term');
+  },
+
+  async toggleTermLock(termId: number, locked: boolean): Promise<ManagedTermItem> {
+    const res = await apiRequest<ManagedTermItem>(`/head/terms/${termId}/lock`, {
+      method: 'PATCH',
+      body: { locked },
+    });
+    return unwrap(res.data, 'Failed to update term lock');
+  },
+
+  async getSchoolTargets(): Promise<SchoolTargetsOverviewResponse> {
+    const res = await apiRequest<SchoolTargetsOverviewResponse>('/head/targets');
+    return unwrap(res.data, 'Unable to load school targets');
+  },
+
+  async upsertSchoolTarget(request: UpsertSchoolTargetRequest): Promise<SchoolTargetItem> {
+    const res = await apiRequest<SchoolTargetItem>('/head/targets', {
+      method: 'PUT',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to save targets');
+  },
+
+  async getLateMarksFollowUps(): Promise<LateMarksFollowUpItem[]> {
+    const res = await apiRequest<LateMarksFollowUpItem[]>('/head/late-marks');
+    return res.data ?? [];
+  },
+
+  async getSchoolProfile(): Promise<HeadSchoolProfileResponse> {
+    const res = await apiRequest<HeadSchoolProfileResponse>('/head/school-profile');
+    return unwrap(res.data, 'Unable to load school profile');
+  },
+
+  async updateSchoolProfile(
+    request: UpdateHeadSchoolProfileRequest
+  ): Promise<HeadSchoolProfileResponse> {
+    const res = await apiRequest<HeadSchoolProfileResponse>('/head/school-profile', {
+      method: 'PATCH',
+      body: request,
+    });
+    return unwrap(res.data, 'Unable to update school profile');
+  },
 };
 
 // ------------------------------------------------------------------ Senior Master (V10)
@@ -682,6 +790,18 @@ export const teacherHodApi = {
   async listDepartments(): Promise<DepartmentItem[]> {
     const res = await apiRequest<DepartmentItem[]>('/leadership/departments');
     return res.data ?? [];
+  },
+
+  async createDepartment(request: {
+    name: string;
+    code?: string;
+    hodUserId?: number;
+  }): Promise<DepartmentItem> {
+    const res = await apiRequest<DepartmentItem>('/leadership/departments', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to create department');
   },
 
   async assignHod(staffUserId: number, request: AssignHodRequest): Promise<AssignHodResponse> {

@@ -3,6 +3,7 @@ package com.friendshiphigh.students;
 import com.friendshiphigh.common.ApiResponse;
 import com.friendshiphigh.students.dto.StudentDtos.GuardianRequest;
 import com.friendshiphigh.students.dto.StudentDtos.GuardianResponse;
+import com.friendshiphigh.students.dto.StudentDtos.NextStudentIdResponse;
 import com.friendshiphigh.students.dto.StudentDtos.RegisterStudentRequest;
 import com.friendshiphigh.students.dto.StudentDtos.StudentResponse;
 import com.friendshiphigh.students.dto.StudentDtos.UpdateStudentRequest;
@@ -28,11 +29,21 @@ import java.util.List;
 public class StudentController {
 
     private static final String ADMIN_WRITE_ROLES =
-            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER', 'SENIOR_WOMAN')";
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'RECEPTIONIST')";
     private static final String STAFF_READ_ROLES =
-            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'SENIOR_MASTER', 'SENIOR_WOMAN', 'HOD', 'TEACHER', 'BURSAR')";
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN', 'HOD', 'TEACHER', 'BURSAR', 'ACCOUNTANT', 'RECEPTIONIST')";
 
     private final StudentService studentService;
+
+    @GetMapping("/next-id")
+    @PreAuthorize(STAFF_READ_ROLES)
+    public ResponseEntity<ApiResponse<NextStudentIdResponse>> previewNextStudentId(
+            @RequestParam("classId") Long classId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Next class-sequential Student ID generated",
+                studentService.previewNextStudentId(classId)
+        ));
+    }
 
     @GetMapping
     @PreAuthorize(STAFF_READ_ROLES)
