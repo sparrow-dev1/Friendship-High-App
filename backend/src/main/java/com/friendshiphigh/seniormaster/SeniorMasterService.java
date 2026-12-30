@@ -74,6 +74,7 @@ public class SeniorMasterService {
 
     private final ExerciseTargetRepository exerciseTargetRepository;
     private final TimetableSlotRepository timetableSlotRepository;
+    private final SchoolPeriodRepository schoolPeriodRepository;
     private final TimetableDocumentParserService timetableDocumentParserService;
     private final AcademicYearRepository academicYearRepository;
     private final TermRepository termRepository;
@@ -199,9 +200,15 @@ public class SeniorMasterService {
         }
         User actor = userRepository.findById(actorUserId).orElse(null);
 
+        SchoolPeriod resolvedPeriod = resolveTeachablePeriod(request.periodId(), request.periodNumber(), term.getSchoolId());
+        int effectivePeriodNumber = request.periodNumber();
+        if (resolvedPeriod != null && request.periodId() != null) {
+            effectivePeriodNumber = computeLessonNumber(resolvedPeriod, term.getSchoolId(), request.periodNumber());
+        }
+
         Optional<TimetableSlot> existingClassSlot = timetableSlotRepository
                 .findByTermIdAndSchoolClassIdAndDayOfWeekAndPeriodNumber(
-                        term.getId(), schoolClass.getId(), normalizedDay, request.periodNumber());
+                        term.getId(), schoolClass.getId(), normalizedDay, effectivePeriodNumber);
 
         TimetableSlot slot;
         if (existingId != null) {
@@ -211,36 +218,36 @@ public class SeniorMasterService {
                 throw new ConflictException(
                         schoolClass.getDisplayName() + " already has "
                                 + existingClassSlot.get().getSubject().getName()
-                                + " scheduled on " + normalizedDay.substring(0, 3) + " P" + request.periodNumber() + ".");
+                                + " scheduled on " + normalizedDay.substring(0, 3) + " P" + effectivePeriodNumber + ".");
             }
         } else {
             if (existingClassSlot.isPresent()) {
                 throw new ConflictException(
                         schoolClass.getDisplayName() + " already has "
                                 + existingClassSlot.get().getSubject().getName()
-                                + " scheduled on " + normalizedDay.substring(0, 3) + " P" + request.periodNumber() + ".");
+                                + " scheduled on " + normalizedDay.substring(0, 3) + " P" + effectivePeriodNumber + ".");
             }
             slot = TimetableSlot.builder()
                     .term(term)
                     .schoolClass(schoolClass)
                     .dayOfWeek(normalizedDay)
-                    .periodNumber(request.periodNumber())
+                    .periodNumber(effectivePeriodNumber)
                     .build();
         }
 
         if (teacher != null) {
             Optional<TimetableSlot> clash = timetableSlotRepository
                     .findByTermIdAndTeacherIdAndDayOfWeekAndPeriodNumber(
-                            term.getId(), teacher.getId(), normalizedDay, request.periodNumber());
+                            term.getId(), teacher.getId(), normalizedDay, effectivePeriodNumber);
             if (clash.isPresent() && (slot.getId() == null || !clash.get().getId().equals(slot.getId()))) {
                 throw new ConflictException(
                         teacher.getFullName() + " is already assigned to "
                                 + clash.get().getSchoolClass().getDisplayName()
-                                + " on " + normalizedDay.substring(0, 3) + " P" + request.periodNumber() + ".");
+                                + " on " + normalizedDay.substring(0, 3) + " P" + effectivePeriodNumber + ".");
             }
         }
 
-        String[] times = PERIOD_TIMES.getOrDefault(request.periodNumber(), new String[]{"07:15", "07:45"});
+        String[] times = resolvePeriodTimes(resolvedPeriod, effectivePeriodNumber);
         String computedCode = buildDisplayCode(subject, secondarySubject);
 
         slot.setSchoolClass(schoolClass);
@@ -248,7 +255,8 @@ public class SeniorMasterService {
         slot.setSecondarySubject(secondarySubject);
         slot.setTeacher(teacher);
         slot.setDayOfWeek(normalizedDay);
-        slot.setPeriodNumber(request.periodNumber());
+        slot.setPeriod(resolvedPeriod);
+        slot.setPeriodNumber(effectivePeriodNumber);
         slot.setDisplayCode(computedCode);
         slot.setStartTime(times[0]);
         slot.setEndTime(times[1]);
@@ -261,7 +269,7 @@ public class SeniorMasterService {
                         "class", schoolClass.getDisplayName(),
                         "subject", subject.getName(),
                         "day", normalizedDay,
-                        "period", request.periodNumber()
+                        "period", effectivePeriodNumber
                 ));
 
         return toSlotResponse(saved);
@@ -296,23 +304,24 @@ public class SeniorMasterService {
         List<ExerciseTarget> targets = exerciseTargetRepository
                 .findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscSubjectNameAsc(term.getId());
 
-        // Map (classId, subjectId) -> Teacher full name from TimetableSlot or TeacherAllocation
+        // Map (classId, subjectId) -> Teacher full name & userId from TimetableSlot or TeacherAllocation
         record ClassSubjectKey(Long classId, Long subjectId) {}
         Map<ClassSubjectKey, String> teacherByKey = new HashMap<>();
+        Map<ClassSubjectKey, Long> teacherUserIdByKey = new HashMap<>();
         for (TimetableSlot slot : timetableSlotRepository
                 .findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscDayOfWeekAscPeriodNumberAsc(
                         term.getId())) {
             if (slot.getTeacher() != null) {
-                teacherByKey.putIfAbsent(
-                        new ClassSubjectKey(slot.getSchoolClass().getId(), slot.getSubject().getId()),
-                        slot.getTeacher().getFullName());
+                ClassSubjectKey k = new ClassSubjectKey(slot.getSchoolClass().getId(), slot.getSubject().getId());
+                teacherByKey.putIfAbsent(k, slot.getTeacher().getFullName());
+                teacherUserIdByKey.putIfAbsent(k, slot.getTeacher().getId());
             }
         }
         for (TeacherAllocation alloc : teacherAllocationRepository
                 .findByAcademicYearId(term.getAcademicYear().getId())) {
-            teacherByKey.putIfAbsent(
-                    new ClassSubjectKey(alloc.getSchoolClass().getId(), alloc.getSubject().getId()),
-                    alloc.getTeacher().getUser().getFullName());
+            ClassSubjectKey k = new ClassSubjectKey(alloc.getSchoolClass().getId(), alloc.getSubject().getId());
+            teacherByKey.putIfAbsent(k, alloc.getTeacher().getUser().getFullName());
+            teacherUserIdByKey.putIfAbsent(k, alloc.getTeacher().getUser().getId());
         }
 
         // Count actual exercises logged by Subject Teachers (non-END_OF_TERM_PAPER assessments)
@@ -365,6 +374,7 @@ public class SeniorMasterService {
                     t.getSchoolClass().getFormLevel(),
                     t.getSubject().getId(),
                     t.getSubject().getName(),
+                    teacherUserIdByKey.get(key),
                     teacherByKey.getOrDefault(key, "Subject Teacher"),
                     actual,
                     targetCount,
@@ -467,8 +477,59 @@ public class SeniorMasterService {
         );
     }
 
+    private SchoolPeriod resolveTeachablePeriod(Long periodId, int periodNumber, Long schoolId) {
+        if (periodId != null) {
+            SchoolPeriod p = (schoolId != null
+                    ? schoolPeriodRepository.findByIdAndSchoolId(periodId, schoolId)
+                    : schoolPeriodRepository.findById(periodId))
+                    .orElseThrow(() -> new ResourceNotFoundException("School period not found: " + periodId));
+            if (!p.isTeachable()) {
+                throw new BadRequestException(
+                        "Cannot assign a lesson to a " + p.getPeriodType() + " period (" + p.getLabel() + ").");
+            }
+            return p;
+        }
+        if (schoolId == null) {
+            return null;
+        }
+        List<SchoolPeriod> teachable = schoolPeriodRepository
+                .findBySchoolIdOrderBySortOrderAscStartTimeAsc(schoolId).stream()
+                .filter(SchoolPeriod::isTeachable)
+                .toList();
+        if (periodNumber >= 1 && periodNumber <= teachable.size()) {
+            return teachable.get(periodNumber - 1);
+        }
+        return null;
+    }
+
+    private int computeLessonNumber(SchoolPeriod target, Long schoolId, int fallback) {
+        if (schoolId == null) {
+            return fallback;
+        }
+        List<SchoolPeriod> teachable = schoolPeriodRepository
+                .findBySchoolIdOrderBySortOrderAscStartTimeAsc(schoolId).stream()
+                .filter(SchoolPeriod::isTeachable)
+                .toList();
+        for (int i = 0; i < teachable.size(); i++) {
+            if (teachable.get(i).getId().equals(target.getId())) {
+                return i + 1;
+            }
+        }
+        return fallback;
+    }
+
+    private static String[] resolvePeriodTimes(SchoolPeriod period, int periodNumber) {
+        if (period != null) {
+            return new String[]{
+                    period.getStartTime().toString().substring(0, 5),
+                    period.getEndTime().toString().substring(0, 5)
+            };
+        }
+        return PERIOD_TIMES.getOrDefault(periodNumber, new String[]{"07:30", "08:10"});
+    }
+
     private TimetableSlotResponse toSlotResponse(TimetableSlot s) {
-        String[] defaultTimes = PERIOD_TIMES.getOrDefault(s.getPeriodNumber(), new String[]{"07:15", "07:45"});
+        String[] defaultTimes = resolvePeriodTimes(s.getPeriod(), s.getPeriodNumber());
         String primaryCode = shortSubjectCode(s.getSubject());
         String displayCode = (s.getDisplayCode() != null && !s.getDisplayCode().isBlank())
                 ? s.getDisplayCode()
@@ -476,6 +537,12 @@ public class SeniorMasterService {
         String fullSubjectName = s.getSecondarySubject() != null
                 ? s.getSubject().getName() + " / " + s.getSecondarySubject().getName()
                 : s.getSubject().getName();
+        String startTime = s.getPeriod() != null
+                ? s.getPeriod().getStartTime().toString().substring(0, 5)
+                : (s.getStartTime() != null ? s.getStartTime() : defaultTimes[0]);
+        String endTime = s.getPeriod() != null
+                ? s.getPeriod().getEndTime().toString().substring(0, 5)
+                : (s.getEndTime() != null ? s.getEndTime() : defaultTimes[1]);
         return new TimetableSlotResponse(
                 s.getId(),
                 s.getTerm().getId(),
@@ -491,9 +558,11 @@ public class SeniorMasterService {
                 s.getTeacher() != null ? s.getTeacher().getId() : null,
                 s.getTeacher() != null ? s.getTeacher().getFullName() : "Unassigned",
                 s.getDayOfWeek(),
+                s.getPeriod() != null ? s.getPeriod().getId() : null,
+                s.getPeriod() != null ? s.getPeriod().getLabel() : ("Period " + s.getPeriodNumber()),
                 s.getPeriodNumber(),
-                s.getStartTime() != null ? s.getStartTime() : defaultTimes[0],
-                s.getEndTime() != null ? s.getEndTime() : defaultTimes[1],
+                startTime,
+                endTime,
                 s.getRoom()
         );
     }

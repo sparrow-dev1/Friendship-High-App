@@ -28,18 +28,24 @@ public class CustomUserDetails implements UserDetails {
     private final String username;
     private final String email;
     private final String fullName;
+    private final String leadershipTitle;
     private final String password;
     private final boolean active;
     private final boolean superAdmin;
     private final List<String> roles;
     private final List<String> permissions;
+    private final List<Long> studentIds;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public CustomUserDetails(User user) {
-        this(user, null);
+        this(user, null, List.of());
     }
 
     public CustomUserDetails(User user, School school) {
+        this(user, school, List.of());
+    }
+
+    public CustomUserDetails(User user, School school, List<Long> studentIds) {
         this.id = user.getId();
         this.schoolId = user.getSchoolId();
         this.schoolName = school != null ? school.getName() : null;
@@ -55,6 +61,7 @@ public class CustomUserDetails implements UserDetails {
         this.username = user.getUsername();
         this.email = user.getEmail();
         this.fullName = user.getFullName();
+        this.leadershipTitle = user.getLeadershipTitle();
         this.password = user.getPasswordHash();
         this.active = user.isActive();
 
@@ -81,6 +88,7 @@ public class CustomUserDetails implements UserDetails {
         this.superAdmin = hasPlatformRole;
         this.roles = List.copyOf(roleNames);
         this.permissions = List.copyOf(permissionCodes);
+        this.studentIds = studentIds != null ? List.copyOf(studentIds) : List.of();
         this.authorities = Set.copyOf(grantedAuthorities);
     }
 

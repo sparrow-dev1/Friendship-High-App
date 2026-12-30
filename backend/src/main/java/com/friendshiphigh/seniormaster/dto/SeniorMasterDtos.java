@@ -47,8 +47,9 @@ public final class SeniorMasterDtos {
             Long secondarySubjectId,
             Long teacherId,
             @NotBlank(message = "dayOfWeek is required") String dayOfWeek,
-            @Min(value = 1, message = "periodNumber must be between 1 and 9")
-            @Max(value = 9, message = "periodNumber must be between 1 and 9") int periodNumber,
+            Long periodId,
+            @Min(value = 1, message = "periodNumber must be at least 1")
+            @Max(value = 30, message = "periodNumber must be at most 30") int periodNumber,
             @Size(max = 50) String room
     ) {
     }
@@ -68,6 +69,8 @@ public final class SeniorMasterDtos {
             Long teacherId,
             String teacherName,
             String dayOfWeek,
+            Long periodId,
+            String periodLabel,
             int periodNumber,
             String startTime,
             String endTime,
@@ -82,6 +85,7 @@ public final class SeniorMasterDtos {
             int formLevel,
             Long subjectId,
             String subjectName,
+            Long teacherUserId,
             String teacherName,
             int actualLogged,
             int targetCount,

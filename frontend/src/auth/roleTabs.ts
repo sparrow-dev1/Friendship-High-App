@@ -34,6 +34,7 @@ export type TabKey =
   | 'ATTENDANCE'
   | 'TIMETABLE'
   | 'MANAGE_CLASSES'
+  | 'MY_CLASS'
   | 'PROGRESS'
   | 'MARKS'
   | 'REGISTER'
@@ -170,15 +171,15 @@ export function getTabsForRole(role: AppRole): [TabDefinition, TabDefinition, Ta
         HOME_TAB,
         {
           key: 'MANAGE_CLASSES',
-          label: 'Manage Classes',
+          label: 'MANAGE CLASSES',
           icon: 'school-outline',
           activeIcon: 'school',
         },
         {
-          key: 'PROGRESS',
-          label: 'PROGRESS',
-          icon: 'bar-chart-outline',
-          activeIcon: 'bar-chart',
+          key: 'MY_CLASS',
+          label: 'MY CLASS',
+          icon: 'book-outline',
+          activeIcon: 'book',
         },
         SETTINGS_TAB,
       ];

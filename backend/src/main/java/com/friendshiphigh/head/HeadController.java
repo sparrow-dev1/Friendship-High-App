@@ -62,6 +62,8 @@ public class HeadController {
 
     private static final String HEAD_ONLY = "hasRole('HEAD')";
     private static final String HEAD_OR_DEPUTY = "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY')";
+    private static final String REMINDER_ROLES =
+            "hasAnyRole('HEAD', 'DEPUTY_HEAD', 'DEPUTY', 'SENIOR_MASTER', 'SENIOR_TEACHER', 'SENIOR_WOMAN')";
 
     private final HeadService headService;
     private final PasswordResetService passwordResetService;
@@ -251,7 +253,7 @@ public class HeadController {
     }
 
     @PostMapping("/staff/{userId}/remind")
-    @PreAuthorize(HEAD_OR_DEPUTY)
+    @PreAuthorize(REMINDER_ROLES)
     public ResponseEntity<ApiResponse<StaffReminderResponse>> sendStaffReminder(
             @PathVariable Long userId,
             @Valid @RequestBody SendStaffReminderRequest request,

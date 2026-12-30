@@ -70,6 +70,10 @@ public class AttendanceRecord implements TenantScoped {
     @Column(name = "remarks", length = 255)
     private String remarks;
 
+    @Builder.Default
+    @Column(name = "auto_marked", nullable = false)
+    private boolean autoMarked = false;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "recorded_by", nullable = false)
     private User recordedBy;

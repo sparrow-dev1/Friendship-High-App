@@ -18,6 +18,8 @@ import com.friendshiphigh.attendance.AttendanceStatus;
 import com.friendshiphigh.attendance.StaffAttendanceCheckin;
 import com.friendshiphigh.attendance.StaffAttendanceCheckinRepository;
 import com.friendshiphigh.audit.AuditService;
+import com.friendshiphigh.notifications.AppNotificationService;
+import com.friendshiphigh.parents.ParentAccountProvisioner;
 import com.friendshiphigh.schools.School;
 import com.friendshiphigh.schools.SchoolRepository;
 import com.friendshiphigh.common.BadRequestException;
@@ -173,6 +175,8 @@ public class HeadService {
     private final StudentRepository studentRepository;
     private final StudentService studentService;
     private final ParentRepository parentRepository;
+    private final ParentAccountProvisioner parentAccountProvisioner;
+    private final AppNotificationService appNotificationService;
     private final StudentGuardianRepository studentGuardianRepository;
     private final TeacherProfileRepository teacherProfileRepository;
     private final TeacherAllocationRepository teacherAllocationRepository;
@@ -434,6 +438,7 @@ public class HeadService {
         // Replace any previous assignable leadership/accounts role so staff hold one primary designation
         target.getRoles().removeIf(r -> ASSIGNABLE_LEADERSHIP_ROLES.contains(r.getName()) && !"HEAD".equals(r.getName()));
         target.getRoles().add(targetRole);
+        target.setLeadershipTitle(resolveLeadershipTitle(targetRole.getName(), request.leadershipTitle()));
         User saved = userRepository.save(target);
 
         Map<String, Object> audit = new LinkedHashMap<>();
@@ -1023,7 +1028,13 @@ public class HeadService {
             String ec = (tp != null && tp.getEmployeeNumber() != null) ? tp.getEmployeeNumber() : String.format("EC-%05d", s.id());
             String subtitle = s.roles().isEmpty() ? "Staff" : s.roles().get(0);
             StaffAttendanceCheckin realCheckin = checkinByUserId.get(s.id());
-            if (realCheckin != null) {
+            if (realCheckin != null && "ABSENT".equalsIgnoreCase(realCheckin.getStatus())) {
+                absentStaff.add(new AttendancePersonItem(
+                        s.id(), ec, s.fullName(), subtitle, "ABSENT",
+                        realCheckin.isAutoMarked() ? "Auto-Absent (10:00 AM)" : "Absent",
+                        "10:00"
+                ));
+            } else if (realCheckin != null) {
                 String timeStr = realCheckin.getCheckedInAt() != null
                         ? realCheckin.getCheckedInAt().format(DateTimeFormatter.ofPattern("HH:mm"))
                         : "07:25";
@@ -1130,28 +1141,14 @@ public class HeadService {
                 .admissionDate(LocalDate.now())
                 .build());
 
-        Parent parent = parentRepository.findByPhonePrimary(normalizedParentPhone).orElse(null);
-        if (parent == null) {
-            parent = parentRepository.save(Parent.builder()
-                    .firstName(pFirst)
-                    .lastName(pLast)
-                    .phonePrimary(normalizedParentPhone)
-                    .build());
-        } else {
-            parent.setFirstName(pFirst);
-            parent.setLastName(pLast);
-            parent = parentRepository.save(parent);
-        }
-        StudentGuardianId linkId = new StudentGuardianId(savedStudent.getId(), parent.getId());
-        if (!studentGuardianRepository.existsById(linkId)) {
-            studentGuardianRepository.save(StudentGuardian.builder()
-                    .id(linkId)
-                    .student(savedStudent)
-                    .parent(parent)
-                    .relationship("GUARDIAN")
-                    .primaryContact(true)
-                    .build());
-        }
+        var provisionedParent = parentAccountProvisioner.linkAndProvisionParent(
+                savedStudent,
+                pFirst,
+                pLast,
+                normalizedParentPhone,
+                "GUARDIAN",
+                true
+        );
 
         Term term = ensureActiveOrLatestTerm();
         Enrollment enrollment = enrollmentRepository.save(Enrollment.builder()
@@ -1163,8 +1160,12 @@ public class HeadService {
                 .enrolledDate(LocalDate.now())
                 .build());
 
-        auditService.log("HEAD_STUDENT_CREATED", "students", savedStudent.getId().toString(),
-                Map.of("admissionNumber", admissionNumber, "className", cls.getDisplayName()));
+        Map<String, Object> auditDetails = new LinkedHashMap<>();
+        auditDetails.put("admissionNumber", admissionNumber);
+        auditDetails.put("className", cls.getDisplayName());
+        auditDetails.put("parentPhone", provisionedParent.phoneNumber());
+        auditDetails.put("parentAccountCreated", provisionedParent.newlyCreated());
+        auditService.log("HEAD_STUDENT_CREATED", "students", savedStudent.getId().toString(), auditDetails);
 
         return new StudentDirectoryItem(
                 savedStudent.getId(),
@@ -1260,6 +1261,7 @@ public class HeadService {
                 .phoneNumber(normalizedPhone)
                 .passwordHash(passwordEncoder.encode("Password123!"))
                 .fullName(request.fullName().trim())
+                .leadershipTitle(resolveLeadershipTitle(role.getName(), request.leadershipTitle()))
                 .active(true)
                 .roles(assignedRoles)
                 .build());
@@ -1700,8 +1702,28 @@ public class HeadService {
                 user.getEmail(),
                 user.getPhoneNumber(),
                 user.isActive(),
-                roles
+                roles,
+                user.getLeadershipTitle()
         );
+    }
+
+    private static String resolveLeadershipTitle(String roleName, String requestedTitle) {
+        boolean isSeniorRole = "SENIOR_TEACHER".equals(roleName)
+                || "SENIOR_MASTER".equals(roleName)
+                || "SENIOR_WOMAN".equals(roleName);
+        if (!isSeniorRole) {
+            return null;
+        }
+        if (requestedTitle != null && !requestedTitle.isBlank()) {
+            String norm = requestedTitle.trim().toUpperCase(Locale.ROOT);
+            if ("SENIOR_MASTER".equals(norm) || "SENIOR_WOMAN".equals(norm)) {
+                return norm;
+            }
+        }
+        if ("SENIOR_MASTER".equals(roleName) || "SENIOR_WOMAN".equals(roleName)) {
+            return roleName;
+        }
+        return null;
     }
 
     private static int computePct(long entered, long expected) {
@@ -2061,6 +2083,16 @@ public class HeadService {
                 .message(request.message().trim())
                 .read(false)
                 .build());
+
+        String notifType = "LATE_MARKS".equals(category) ? "LATE_MARKS" : "REMINDER";
+        appNotificationService.createAndSend(
+                recipient.getSchoolId(),
+                recipient,
+                sender,
+                request.subject().trim(),
+                request.message().trim(),
+                notifType
+        );
 
         auditService.log("HEAD_STAFF_REMINDER_SENT", "staff_reminders", saved.getId().toString(),
                 Map.of("recipientUserId", recipient.getId(), "category", category, "subject", saved.getSubject()));

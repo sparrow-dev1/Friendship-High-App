@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { seniorMasterApi } from '../../api/endpoints';
+import { headApi, seniorMasterApi } from '../../api/endpoints';
 import { ExerciseProgressItem, ProgressPeriod } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
@@ -37,7 +37,18 @@ export function ProgressScreen() {
     [period]
   );
 
-  const handleRemindTeacher = (item: ExerciseProgressItem) => {
+  const handleRemindTeacher = async (item: ExerciseProgressItem) => {
+    if (item.teacherUserId) {
+      try {
+        await headApi.sendStaffReminder(item.teacherUserId, {
+          category: 'EXERCISE_TARGET',
+          subject: `Exercise Target Follow-Up: ${item.className} ${item.subjectName}`,
+          message: `Dear ${item.teacherName}, please log your remaining ${period.toLowerCase()} exercises for ${item.className} ${item.subjectName} (${item.actualLogged}/${item.targetCount} logged).`,
+        });
+      } catch {
+        // Non-blocking fallback
+      }
+    }
     if (!remindedIds.includes(item.targetId)) {
       setRemindedIds((prev) => [...prev, item.targetId]);
     }
@@ -237,7 +248,7 @@ export function ProgressScreen() {
               </View>
 
               <Pressable
-                onPress={() => handleRemindTeacher(selectedItem)}
+                onPress={() => void handleRemindTeacher(selectedItem)}
                 style={[styles.primaryBtn, { backgroundColor: colors.primaryButtonBg }]}
               >
                 <Ionicons name="notifications-outline" size={16} color={colors.primaryButtonText} />

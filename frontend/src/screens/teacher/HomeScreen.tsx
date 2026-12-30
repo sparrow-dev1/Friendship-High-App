@@ -26,6 +26,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
+import { NotificationBellButton } from '../../components/NotificationBellButton';
 import { SkeletonCard } from '../../components/SkeletonCard';
 import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
@@ -341,18 +342,7 @@ export function TeacherHomeScreen({
               {getTimeGreeting()}, {staffName}
             </Text>
           </View>
-          <Pressable
-            onPress={() => setNotifOpen(true)}
-            style={[
-              styles.bellBtn,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
-            {(today?.nextDue.length ?? 0) > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
-            ) : null}
-          </Pressable>
+          <NotificationBellButton fallbackCount={today?.nextDue.length ?? 0} />
         </View>
 
         {error ? <ErrorBanner message={error} onRetry={() => void refresh()} /> : null}

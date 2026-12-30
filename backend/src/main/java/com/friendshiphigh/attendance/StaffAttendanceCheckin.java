@@ -72,6 +72,14 @@ public class StaffAttendanceCheckin implements TenantScoped {
     @Column(name = "method", nullable = false, length = 40)
     private String method = "GPS_GEOFENCE";
 
+    @Builder.Default
+    @Column(name = "status", nullable = false, length = 20)
+    private String status = "PRESENT";
+
+    @Builder.Default
+    @Column(name = "auto_marked", nullable = false)
+    private boolean autoMarked = false;
+
     @PrePersist
     protected void onCreate() {
         if (this.checkedInAt == null) {
@@ -79,6 +87,9 @@ public class StaffAttendanceCheckin implements TenantScoped {
         }
         if (this.method == null) {
             this.method = "GPS_GEOFENCE";
+        }
+        if (this.status == null) {
+            this.status = "PRESENT";
         }
     }
 }

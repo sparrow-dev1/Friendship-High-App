@@ -68,6 +68,10 @@ public class TimetableSlot implements TenantScoped {
     @Column(name = "day_of_week", nullable = false, length = 15)
     private String dayOfWeek;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "period_id")
+    private SchoolPeriod period;
+
     @Column(name = "period_number", nullable = false)
     private int periodNumber;
 

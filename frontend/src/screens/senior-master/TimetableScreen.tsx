@@ -12,8 +12,8 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { academicsApi, seniorMasterApi } from '../../api/endpoints';
-import { ExerciseTargetResponse, TimetableSlotResponse } from '../../api/types';
+import { academicsApi, schoolPeriodsApi, seniorMasterApi } from '../../api/endpoints';
+import { ExerciseTargetResponse, SchoolPeriodItem, TimetableSlotResponse } from '../../api/types';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { SkeletonCard } from '../../components/SkeletonCard';
@@ -33,26 +33,18 @@ const DAYS = [
   { key: 'FRIDAY', short: 'FRI' },
 ] as const;
 
-const MORNING_PERIODS = [
-  { num: 1, label: 'P1', time: '07:15–07:45' },
-  { num: 2, label: 'P2', time: '07:45–08:20' },
-  { num: 3, label: 'P3', time: '08:20–08:55' },
-  { num: 4, label: 'P4', time: '08:55–09:30' },
-  { num: 5, label: 'P5', time: '09:30–10:05' },
-] as const;
-
-const AFTER_BREAK_PERIODS = [
-  { num: 6, label: 'P6', time: '10:40–11:10' },
-  { num: 7, label: 'P7', time: '11:10–11:45' },
-  { num: 8, label: 'P8', time: '11:45–12:20' },
-  { num: 9, label: 'P9', time: '12:20–12:55' },
-] as const;
-
-const ALL_PERIODS = [...MORNING_PERIODS, ...AFTER_BREAK_PERIODS];
-
-const PERIOD_TIME_MAP: Record<number, string> = Object.fromEntries(
-  ALL_PERIODS.map((p) => [p.num, p.time])
-);
+const DEFAULT_SCHOOL_PERIODS: SchoolPeriodItem[] = [
+  { id: -1, schoolId: 0, label: 'Period 1', startTime: '07:15', endTime: '07:45', periodType: 'LESSON', sortOrder: 1, lessonNumber: 1 },
+  { id: -2, schoolId: 0, label: 'Period 2', startTime: '07:45', endTime: '08:20', periodType: 'LESSON', sortOrder: 2, lessonNumber: 2 },
+  { id: -3, schoolId: 0, label: 'Period 3', startTime: '08:20', endTime: '08:55', periodType: 'LESSON', sortOrder: 3, lessonNumber: 3 },
+  { id: -4, schoolId: 0, label: 'Period 4', startTime: '08:55', endTime: '09:30', periodType: 'LESSON', sortOrder: 4, lessonNumber: 4 },
+  { id: -5, schoolId: 0, label: 'Period 5', startTime: '09:30', endTime: '10:05', periodType: 'LESSON', sortOrder: 5, lessonNumber: 5 },
+  { id: -6, schoolId: 0, label: 'Break',    startTime: '10:05', endTime: '10:40', periodType: 'BREAK',  sortOrder: 6, lessonNumber: null },
+  { id: -7, schoolId: 0, label: 'Period 6', startTime: '10:40', endTime: '11:10', periodType: 'LESSON', sortOrder: 7, lessonNumber: 6 },
+  { id: -8, schoolId: 0, label: 'Period 7', startTime: '11:10', endTime: '11:45', periodType: 'LESSON', sortOrder: 8, lessonNumber: 7 },
+  { id: -9, schoolId: 0, label: 'Period 8', startTime: '11:45', endTime: '12:20', periodType: 'LESSON', sortOrder: 9, lessonNumber: 8 },
+  { id: -10, schoolId: 0, label: 'Period 9', startTime: '12:20', endTime: '12:55', periodType: 'LESSON', sortOrder: 10, lessonNumber: 9 },
+];
 
 const BREAK_LETTERS = ['B', 'R', 'E', 'A', 'K'];
 
@@ -94,15 +86,34 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
   }, [initialTab]);
 
   const { data, loading, refreshing, error, refresh } = useApi(async () => {
-    const [classes, subjects, teachers, targets, slots] = await Promise.all([
+    const [classes, subjects, teachers, targets, slots, periods] = await Promise.all([
       academicsApi.getClasses(true),
       academicsApi.getSubjects(true),
       seniorMasterApi.listTeachers(),
       seniorMasterApi.listTargets(),
       seniorMasterApi.listTimetable(),
+      schoolPeriodsApi.list().catch(() => [] as SchoolPeriodItem[]),
     ]);
-    return { classes, subjects, teachers, targets, slots };
+    return { classes, subjects, teachers, targets, slots, periods };
   }, []);
+
+  const schoolPeriods = useMemo(
+    () => (data?.periods && data.periods.length > 0 ? data.periods : DEFAULT_SCHOOL_PERIODS),
+    [data]
+  );
+
+  const teachablePeriods = useMemo(
+    () => schoolPeriods.filter((p) => p.periodType === 'LESSON' || p.periodType === 'FREE'),
+    [schoolPeriods]
+  );
+
+  const PERIOD_TIME_MAP = useMemo<Record<number, string>>(
+    () =>
+      Object.fromEntries(
+        teachablePeriods.map((p, idx) => [p.lessonNumber ?? idx + 1, `${p.startTime}–${p.endTime}`])
+      ),
+    [teachablePeriods]
+  );
 
   // Default to first class once classes load
   useEffect(() => {
@@ -475,50 +486,44 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
                         <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>DAY</Text>
                       </View>
 
-                      {MORNING_PERIODS.map((p) => (
-                        <View
-                          key={p.num}
-                          style={[
-                            styles.periodHeaderCell,
-                            { backgroundColor: headerCellBg, borderColor: colors.border },
-                          ]}
-                        >
-                          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                            {p.label}
-                          </Text>
-                          <Text style={[styles.headerTime, { color: colors.textSecondary }]}>
-                            {p.time}
-                          </Text>
-                        </View>
-                      ))}
-
-                      {/* Break Header */}
-                      <View
-                        style={[
-                          styles.breakHeaderCell,
-                          { backgroundColor: breakBg, borderColor: colors.border },
-                        ]}
-                      >
-                        <Text style={[styles.breakHeaderTitle, { color: breakText }]}>BRK</Text>
-                        <Text style={[styles.breakHeaderTime, { color: breakText }]}>10:05</Text>
-                      </View>
-
-                      {AFTER_BREAK_PERIODS.map((p) => (
-                        <View
-                          key={p.num}
-                          style={[
-                            styles.periodHeaderCell,
-                            { backgroundColor: headerCellBg, borderColor: colors.border },
-                          ]}
-                        >
-                          <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
-                            {p.label}
-                          </Text>
-                          <Text style={[styles.headerTime, { color: colors.textSecondary }]}>
-                            {p.time}
-                          </Text>
-                        </View>
-                      ))}
+                      {schoolPeriods.map((p) => {
+                        const isTeachable = p.periodType === 'LESSON' || p.periodType === 'FREE';
+                        if (isTeachable) {
+                          return (
+                            <View
+                              key={p.id}
+                              style={[
+                                styles.periodHeaderCell,
+                                { backgroundColor: headerCellBg, borderColor: colors.border },
+                              ]}
+                            >
+                              <Text style={[styles.headerTitle, { color: colors.textPrimary }]}>
+                                {p.label}
+                              </Text>
+                              <Text style={[styles.headerTime, { color: colors.textSecondary }]}>
+                                {p.startTime}–{p.endTime}
+                              </Text>
+                            </View>
+                          );
+                        }
+                        const shortBlock = p.label.slice(0, 3).toUpperCase();
+                        return (
+                          <View
+                            key={p.id}
+                            style={[
+                              styles.breakHeaderCell,
+                              { backgroundColor: breakBg, borderColor: colors.border },
+                            ]}
+                          >
+                            <Text style={[styles.breakHeaderTitle, { color: breakText }]}>
+                              {shortBlock}
+                            </Text>
+                            <Text style={[styles.breakHeaderTime, { color: breakText }]}>
+                              {p.startTime}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
 
                     {/* MON - FRI Rows */}
@@ -535,21 +540,27 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
                           </Text>
                         </View>
 
-                        {MORNING_PERIODS.map((p) => renderPeriodCell(day.key, p.num))}
-
-                        {/* Vertical BREAK Column Cell */}
-                        <View
-                          style={[
-                            styles.breakCell,
-                            { backgroundColor: breakBg, borderColor: colors.border },
-                          ]}
-                        >
-                          <Text style={[styles.breakLetter, { color: breakText }]}>
-                            {BREAK_LETTERS[rowIdx]}
-                          </Text>
-                        </View>
-
-                        {AFTER_BREAK_PERIODS.map((p) => renderPeriodCell(day.key, p.num))}
+                        {schoolPeriods.map((p) => {
+                          const isTeachable = p.periodType === 'LESSON' || p.periodType === 'FREE';
+                          if (isTeachable) {
+                            return renderPeriodCell(day.key, p.lessonNumber ?? p.sortOrder);
+                          }
+                          const letters = p.label.toUpperCase().replace(/[^A-Z]/g, '');
+                          const letter = letters[rowIdx] ?? BREAK_LETTERS[rowIdx] ?? '·';
+                          return (
+                            <View
+                              key={`${day.key}-${p.id}`}
+                              style={[
+                                styles.breakCell,
+                                { backgroundColor: breakBg, borderColor: colors.border },
+                              ]}
+                            >
+                              <Text style={[styles.breakLetter, { color: breakText }]}>
+                                {letter}
+                              </Text>
+                            </View>
+                          );
+                        })}
                       </View>
                     ))}
                   </View>
@@ -1090,12 +1101,13 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.chipsRow}
               >
-                {ALL_PERIODS.map((p) => {
-                  const active = slotPeriod === p.num;
+                {teachablePeriods.map((p, idx) => {
+                  const num = p.lessonNumber ?? idx + 1;
+                  const active = slotPeriod === num;
                   return (
                     <Pressable
-                      key={p.num}
-                      onPress={() => setSlotPeriod(p.num)}
+                      key={p.id}
+                      onPress={() => setSlotPeriod(num)}
                       style={[
                         styles.chip,
                         {
@@ -1110,7 +1122,7 @@ export function TimetableScreen({ initialTab = 'CLASSES' }: TimetableScreenProps
                           { color: active ? colors.primaryButtonText : colors.textPrimary },
                         ]}
                       >
-                        {p.label} ({p.time})
+                        {p.label} ({p.startTime}–{p.endTime})
                       </Text>
                     </Pressable>
                   );

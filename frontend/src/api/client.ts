@@ -38,6 +38,10 @@ export function setApiAuthToken(token: string | null): void {
   authToken = token;
 }
 
+export function getApiAuthToken(): string | null {
+  return authToken;
+}
+
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   onUnauthorizedHandler = handler;
 }

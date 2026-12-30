@@ -50,6 +50,7 @@ public class AuthController {
                 .token(token)
                 .username(userDetails.getUsername())
                 .fullName(userDetails.getFullName())
+                .leadershipTitle(userDetails.getLeadershipTitle())
                 .roles(userDetails.getRoles())
                 .schoolId(userDetails.getSchoolId())
                 .schoolName(userDetails.getSchoolName())
@@ -57,6 +58,7 @@ public class AuthController {
                 .schoolLatitude(userDetails.getSchoolLatitude())
                 .schoolLongitude(userDetails.getSchoolLongitude())
                 .geofenceRadiusMeters(userDetails.getGeofenceRadiusMeters())
+                .studentIds(userDetails.getStudentIds())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("Login successful", response));
@@ -70,6 +72,7 @@ public class AuthController {
                 .username(currentUser.getUsername())
                 .email(currentUser.getEmail())
                 .fullName(currentUser.getFullName())
+                .leadershipTitle(currentUser.getLeadershipTitle())
                 .roles(currentUser.getRoles())
                 .permissions(currentUser.getPermissions())
                 .schoolId(currentUser.getSchoolId())
@@ -78,6 +81,7 @@ public class AuthController {
                 .schoolLatitude(currentUser.getSchoolLatitude())
                 .schoolLongitude(currentUser.getSchoolLongitude())
                 .geofenceRadiusMeters(currentUser.getGeofenceRadiusMeters())
+                .studentIds(currentUser.getStudentIds())
                 .build();
 
         return ResponseEntity.ok(ApiResponse.ok("User profile retrieved", profile));

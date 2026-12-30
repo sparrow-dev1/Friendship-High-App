@@ -523,6 +523,9 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
   const [subject, setSubject] = useState('');
   const [nonTeachingJob, setNonTeachingJob] = useState('Guard');
   const [role, setRole] = useState('TEACHER');
+  const [leadershipTitle, setLeadershipTitle] = useState<'SENIOR_MASTER' | 'SENIOR_WOMAN'>(
+    'SENIOR_MASTER'
+  );
   const [institution, setInstitution] = useState('');
   const [endDate, setEndDate] = useState('');
   const [mentorStaffId, setMentorStaffId] = useState('');
@@ -633,6 +636,7 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
         department,
         specialization: resolvedSpec,
         role: isStudentTeacher ? 'TEACHER' : role,
+        leadershipTitle: !isStudentTeacher && role === 'SENIOR_TEACHER' ? leadershipTitle : undefined,
         employmentType,
         institution: isStudentTeacher ? institution.trim() || undefined : undefined,
         endDate: endDate.trim() || undefined,
@@ -822,6 +826,46 @@ export function AddStaffModal({ visible, onClose, onCreated }: AddStaffModalProp
                 onSelect={setNonTeachingJob}
               />
             )}
+
+            {!isStudentTeacher && role === 'SENIOR_TEACHER' ? (
+              <View style={styles.section}>
+                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                  Display Title
+                </Text>
+                <View style={styles.row}>
+                  {(
+                    [
+                      { value: 'SENIOR_MASTER', label: 'Senior Master' },
+                      { value: 'SENIOR_WOMAN', label: 'Senior Woman' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = leadershipTitle === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => setLeadershipTitle(opt.value)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? colors.primaryButtonBg : colors.background,
+                            borderColor: active ? colors.primaryButtonBg : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            TYPOGRAPHY.caption,
+                            { color: active ? colors.primaryButtonText : colors.textPrimary },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
 
             {isStudentTeacher ? (
               <>

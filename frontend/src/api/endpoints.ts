@@ -1,5 +1,5 @@
 import { getApiBaseUrl } from '../config';
-import { apiRequest, apiUpload } from './client';
+import { apiRequest, apiUpload, getApiAuthToken } from './client';
 import {
   AccountantOverviewResponse,
   AdminCreateTicketRequest,
@@ -8,7 +8,14 @@ import {
   AdminResolveRequest,
   AdminUpdateUserRequest,
   AdminUserItem,
+  AppNotificationItem,
+  BulkConfirmTimetableRequest,
+  BulkConfirmTimetableResponse,
   ChangeAdminPasswordRequest,
+  GenerateSchoolPeriodsRequest,
+  SchoolPeriodItem,
+  TimetableParsePreviewResponse,
+  UpsertSchoolPeriodsRequest,
   PlatformStatusResponse,
   RegisterSchoolRequest,
   RegisterSchoolResponse,
@@ -70,6 +77,7 @@ import {
   MarksProgressResponse,
   NextStudentIdResponse,
   OcrScanResponse,
+  ParentDashboardResponse,
   ParsedTimetableEntry,
   PaymentResponse,
   PaymentStatus,
@@ -103,6 +111,7 @@ import {
   SupportRequestItem,
   TeacherCheckInRequest,
   TeacherCheckInResponse,
+  TeacherMyClassesResponse,
   TeacherOptionItem,
   TeacherTodayResponse,
   TermReportCardResponse,
@@ -110,6 +119,7 @@ import {
   TermResponse,
   TimetableSlotResponse,
   TimetableUploadPreviewResponse,
+  UnreadNotificationsResponse,
   UpdateHeadSchoolProfileRequest,
   UpdatePlatformSettingsRequest,
   UpdateSchoolRequest,
@@ -796,6 +806,64 @@ export const seniorMasterApi = {
   },
 };
 
+export const schoolPeriodsApi = {
+  async list(): Promise<SchoolPeriodItem[]> {
+    const res = await apiRequest<SchoolPeriodItem[]>('/school/periods');
+    return res.data ?? [];
+  },
+
+  async save(request: UpsertSchoolPeriodsRequest): Promise<SchoolPeriodItem[]> {
+    const res = await apiRequest<SchoolPeriodItem[]>('/school/periods', {
+      method: 'POST',
+      body: request,
+    });
+    return res.data ?? [];
+  },
+
+  async generate(request: GenerateSchoolPeriodsRequest): Promise<SchoolPeriodItem[]> {
+    const res = await apiRequest<SchoolPeriodItem[]>('/school/periods/generate', {
+      method: 'POST',
+      body: request,
+    });
+    return res.data ?? [];
+  },
+
+  async remove(id: number, force = false): Promise<void> {
+    await apiRequest<void>(`/school/periods/${id}`, {
+      method: 'DELETE',
+      query: force ? { force: true } : undefined,
+    });
+  },
+};
+
+export const timetablesApi = {
+  async downloadCsvTemplate(): Promise<string> {
+    const baseUrl = getApiBaseUrl();
+    const token = getApiAuthToken();
+    const response = await fetch(`${baseUrl}/timetables/template`, {
+      method: 'GET',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      throw new Error(`Unable to download template (${response.status})`);
+    }
+    return response.text();
+  },
+
+  async parse(file: UploadFileAsset): Promise<TimetableParsePreviewResponse> {
+    const res = await apiUpload<TimetableParsePreviewResponse>('/timetables/parse', file);
+    return unwrap(res.data, 'Failed to parse timetable file');
+  },
+
+  async bulkConfirm(request: BulkConfirmTimetableRequest): Promise<BulkConfirmTimetableResponse> {
+    const res = await apiRequest<BulkConfirmTimetableResponse>('/timetables/bulk-confirm', {
+      method: 'POST',
+      body: request,
+    });
+    return unwrap(res.data, 'Failed to save confirmed timetable');
+  },
+};
+
 // ------------------------------------------------------------------ Teacher, H.O.D. & Leadership (V12)
 
 export const teacherHodApi = {
@@ -835,6 +903,11 @@ export const teacherHodApi = {
       body: request,
     });
     return unwrap(res.data, 'Attendance check-in failed');
+  },
+
+  async getMyClasses(): Promise<TeacherMyClassesResponse> {
+    const res = await apiRequest<TeacherMyClassesResponse>('/teacher/my-classes');
+    return unwrap(res.data, 'My classes unavailable');
   },
 
   async getTodayTimetable(): Promise<TeacherTodayResponse> {
@@ -1142,5 +1215,36 @@ export const adminApi = {
       body: request,
     });
     return res.data ?? 'Password updated successfully.';
+  },
+};
+
+// ------------------------------------------------------------------ Notifications & Push
+
+export const notificationsApi = {
+  async getUnread(): Promise<UnreadNotificationsResponse> {
+    const res = await apiRequest<UnreadNotificationsResponse>('/notifications/unread');
+    return res.data ?? { unreadCount: 0, notifications: [] };
+  },
+
+  async markAsRead(id: number): Promise<void> {
+    await apiRequest<void>(`/notifications/${id}/read`, {
+      method: 'PATCH',
+    });
+  },
+
+  async registerPushToken(expoPushToken: string): Promise<void> {
+    await apiRequest<void>('/notifications/push-token', {
+      method: 'POST',
+      body: { expoPushToken },
+    });
+  },
+};
+
+// ------------------------------------------------------------------ Parent Portal
+
+export const parentApi = {
+  async getDashboard(): Promise<ParentDashboardResponse> {
+    const res = await apiRequest<ParentDashboardResponse>('/parent/dashboard');
+    return unwrap(res.data, 'Parent dashboard unavailable');
   },
 };

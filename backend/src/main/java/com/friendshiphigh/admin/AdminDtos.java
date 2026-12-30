@@ -177,6 +177,7 @@ public final class AdminDtos {
             String department,
             List<String> roles,
             String primaryRole,
+            String leadershipTitle,
             boolean active
     ) {
     }
@@ -268,6 +269,7 @@ public final class AdminDtos {
             String phoneNumber,
             String email,
             List<String> roles,
+            String leadershipTitle,
             boolean active
     ) {
     }

@@ -35,7 +35,8 @@ public class JwtService {
                 .claim("userId", userDetails.getId())
                 .claim("roles", userDetails.getRoles())
                 .claim("schoolId", userDetails.getSchoolId())
-                .claim("school_id", userDetails.getSchoolId());
+                .claim("school_id", userDetails.getSchoolId())
+                .claim("studentIds", userDetails.getStudentIds());
 
         return builder
                 .issuedAt(now)

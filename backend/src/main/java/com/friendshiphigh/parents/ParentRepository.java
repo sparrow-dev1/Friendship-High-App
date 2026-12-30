@@ -9,5 +9,7 @@ public interface ParentRepository extends JpaRepository<Parent, Long> {
 
     Optional<Parent> findByPhonePrimary(String phonePrimary);
 
+    Optional<Parent> findByUserId(Long userId);
+
     List<Parent> findByLastNameContainingIgnoreCaseOrFirstNameContainingIgnoreCase(String lastName, String firstName);
 }

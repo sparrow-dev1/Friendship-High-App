@@ -98,7 +98,7 @@ export function LoginScreen() {
             </Text>
             <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>Sign In</Text>
             <Text style={[TYPOGRAPHY.body, { color: colors.textSecondary }]}>
-              Sign in with your phone number and password.
+              Sign in with your phone number and password (or Parent PIN).
             </Text>
           </View>
 

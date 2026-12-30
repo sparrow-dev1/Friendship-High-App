@@ -15,6 +15,7 @@ const USER_KEY = 'fhs_auth_user';
 export interface AuthUser {
   username: string;
   fullName: string;
+  leadershipTitle?: string | null;
   roles: string[];
   primaryRole: AppRole;
   schoolId?: number | null;
@@ -41,6 +42,7 @@ function toAuthUser(response: LoginResponse): AuthUser {
   return {
     username: response.username,
     fullName: response.fullName || response.username,
+    leadershipTitle: response.leadershipTitle ?? null,
     roles,
     primaryRole,
     schoolId: response.schoolId ?? null,
@@ -117,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               const syncedUser: AuthUser = {
                 ...restoredUser,
                 fullName: profile.fullName || restoredUser.fullName,
+                leadershipTitle: profile.leadershipTitle ?? restoredUser.leadershipTitle ?? null,
                 roles: profile.roles ?? restoredUser.roles,
                 primaryRole: nextRole,
                 schoolId: profile.schoolId ?? restoredUser.schoolId ?? null,

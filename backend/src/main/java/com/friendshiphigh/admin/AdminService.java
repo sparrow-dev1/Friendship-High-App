@@ -395,6 +395,7 @@ public class AdminService {
                         dept,
                         roles.stream().sorted().toList(),
                         primaryRole,
+                        u.getLeadershipTitle(),
                         u.isActive()
                 ));
             }
@@ -1222,6 +1223,7 @@ public class AdminService {
                 u.getPhoneNumber(),
                 u.getEmail(),
                 roles,
+                u.getLeadershipTitle(),
                 u.isActive()
         );
     }

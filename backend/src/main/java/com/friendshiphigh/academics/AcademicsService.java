@@ -15,17 +15,30 @@ import com.friendshiphigh.academics.dto.AcademicsDtos.TermResponse;
 import com.friendshiphigh.common.BadRequestException;
 import com.friendshiphigh.common.ConflictException;
 import com.friendshiphigh.common.ResourceNotFoundException;
+import com.friendshiphigh.security.CustomUserDetails;
+import com.friendshiphigh.seniormaster.TimetableSlot;
+import com.friendshiphigh.seniormaster.TimetableSlotRepository;
 import com.friendshiphigh.users.User;
 import com.friendshiphigh.users.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class AcademicsService {
+
+    private static final Set<String> UNRESTRICTED_ACADEMIC_ROLES = Set.of(
+            "SUPER_ADMIN", "ADMIN", "HEAD", "DEPUTY_HEAD", "DEPUTY",
+            "SENIOR_MASTER", "SENIOR_TEACHER", "SENIOR_WOMAN",
+            "HOD", "BURSAR", "ACCOUNTANT", "ACCOUNTS_CLERK", "RECEPTIONIST"
+    );
 
     private final AcademicYearRepository academicYearRepository;
     private final TermRepository termRepository;
@@ -33,6 +46,7 @@ public class AcademicsService {
     private final SubjectRepository subjectRepository;
     private final TeacherProfileRepository teacherProfileRepository;
     private final TeacherAllocationRepository teacherAllocationRepository;
+    private final TimetableSlotRepository timetableSlotRepository;
     private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
@@ -104,6 +118,12 @@ public class AcademicsService {
         List<SchoolClass> classes = activeOnly
                 ? schoolClassRepository.findByActiveTrueOrderByFormLevelAscStreamNameAsc()
                 : schoolClassRepository.findAllByOrderByFormLevelAscStreamNameAsc();
+        Set<Long> allowedClassIds = resolveScopedTeacherClassIds();
+        if (allowedClassIds != null) {
+            classes = classes.stream()
+                    .filter(c -> allowedClassIds.contains(c.getId()))
+                    .toList();
+        }
         return classes.stream().map(this::toClassResponse).toList();
     }
 
@@ -127,6 +147,12 @@ public class AcademicsService {
         List<Subject> subjects = activeOnly
                 ? subjectRepository.findByActiveTrueOrderByNameAsc()
                 : subjectRepository.findAllByOrderByNameAsc();
+        Set<Long> allowedSubjectIds = resolveScopedTeacherSubjectIds();
+        if (allowedSubjectIds != null) {
+            subjects = subjects.stream()
+                    .filter(s -> allowedSubjectIds.contains(s.getId()))
+                    .toList();
+        }
         return subjects.stream().map(this::toSubjectResponse).toList();
     }
 
@@ -276,5 +302,62 @@ public class AcademicsService {
                 ta.getAcademicYear().getId(),
                 ta.getAcademicYear().getYearName()
         );
+    }
+
+    private CustomUserDetails currentTeacherOnlyOrNull() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof CustomUserDetails details)) {
+            return null;
+        }
+        boolean unrestricted = details.getRoles().stream().anyMatch(UNRESTRICTED_ACADEMIC_ROLES::contains);
+        if (unrestricted) {
+            return null;
+        }
+        return details.getRoles().contains("TEACHER") ? details : null;
+    }
+
+    private Set<Long> resolveScopedTeacherClassIds() {
+        CustomUserDetails teacher = currentTeacherOnlyOrNull();
+        if (teacher == null) {
+            return null;
+        }
+        Set<Long> ids = new HashSet<>();
+        termRepository.findByCurrentTrue().ifPresent(term -> {
+            for (TimetableSlot slot : timetableSlotRepository
+                    .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(term.getId(), teacher.getId())) {
+                ids.add(slot.getSchoolClass().getId());
+            }
+            teacherProfileRepository.findByUserId(teacher.getId()).ifPresent(tp -> {
+                for (TeacherAllocation alloc : teacherAllocationRepository
+                        .findByTeacherIdAndAcademicYearId(tp.getId(), term.getAcademicYear().getId())) {
+                    ids.add(alloc.getSchoolClass().getId());
+                }
+            });
+        });
+        return ids;
+    }
+
+    private Set<Long> resolveScopedTeacherSubjectIds() {
+        CustomUserDetails teacher = currentTeacherOnlyOrNull();
+        if (teacher == null) {
+            return null;
+        }
+        Set<Long> ids = new HashSet<>();
+        termRepository.findByCurrentTrue().ifPresent(term -> {
+            for (TimetableSlot slot : timetableSlotRepository
+                    .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(term.getId(), teacher.getId())) {
+                ids.add(slot.getSubject().getId());
+                if (slot.getSecondarySubject() != null) {
+                    ids.add(slot.getSecondarySubject().getId());
+                }
+            }
+            teacherProfileRepository.findByUserId(teacher.getId()).ifPresent(tp -> {
+                for (TeacherAllocation alloc : teacherAllocationRepository
+                        .findByTeacherIdAndAcademicYearId(tp.getId(), term.getAcademicYear().getId())) {
+                    ids.add(alloc.getSubject().getId());
+                }
+            });
+        });
+        return ids;
     }
 }

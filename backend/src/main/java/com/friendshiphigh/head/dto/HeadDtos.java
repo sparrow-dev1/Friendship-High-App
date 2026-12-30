@@ -55,12 +55,24 @@ public final class HeadDtos {
             String email,
             String phoneNumber,
             boolean active,
-            List<String> roles
+            List<String> roles,
+            String leadershipTitle
     ) {
+        public StaffMemberResponse(
+                Long id,
+                String username,
+                String fullName,
+                String email,
+                String phoneNumber,
+                boolean active,
+                List<String> roles) {
+            this(id, username, fullName, email, phoneNumber, active, roles, null);
+        }
     }
 
     public record AssignStaffRoleRequest(
-            @NotBlank(message = "Role is required") String role
+            @NotBlank(message = "Role is required") String role,
+            String leadershipTitle
     ) {
     }
 
@@ -266,6 +278,7 @@ public final class HeadDtos {
             @Size(max = 100) String department,
             @Size(max = 150) String specialization,
             @Size(max = 50) String role,
+            @Size(max = 30) String leadershipTitle,
             @Size(max = 30) String employmentType,
             @Size(max = 150) String institution,
             String endDate,

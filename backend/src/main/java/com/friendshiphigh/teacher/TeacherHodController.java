@@ -19,6 +19,7 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.SaveRegisterResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInResponse;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherMyClassesResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherTodayResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -115,6 +116,16 @@ public class TeacherHodController {
         return ResponseEntity.ok(ApiResponse.ok(
                 "Teacher schedule retrieved",
                 teacherHodService.getTodaySchedule(currentUser.getId())
+        ));
+    }
+
+    @GetMapping("/teacher/my-classes")
+    @PreAuthorize(TEACHER_ROLES)
+    public ResponseEntity<ApiResponse<TeacherMyClassesResponse>> getMyClasses(
+            @AuthenticationPrincipal CustomUserDetails currentUser) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                "Homeroom classes and assigned subjects retrieved",
+                teacherHodService.getMyClasses(currentUser.getId())
         ));
     }
 

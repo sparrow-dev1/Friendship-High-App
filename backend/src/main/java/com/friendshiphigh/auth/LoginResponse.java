@@ -16,6 +16,7 @@ public class LoginResponse {
     private String token;
     private String username;
     private String fullName;
+    private String leadershipTitle;
     private List<String> roles;
     private Long schoolId;
     private String schoolName;
@@ -23,4 +24,5 @@ public class LoginResponse {
     private Double schoolLatitude;
     private Double schoolLongitude;
     private Integer geofenceRadiusMeters;
+    private List<Long> studentIds;
 }

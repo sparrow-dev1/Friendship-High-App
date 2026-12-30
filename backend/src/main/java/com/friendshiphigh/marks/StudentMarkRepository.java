@@ -17,5 +17,8 @@ public interface StudentMarkRepository extends JpaRepository<StudentMark, Long> 
     @EntityGraph(attributePaths = {"assessment", "assessment.subject", "enrollment", "enrollment.student"})
     List<StudentMark> findByAssessmentIdIn(Collection<Long> assessmentIds);
 
+    @EntityGraph(attributePaths = {"assessment", "assessment.subject", "assessment.term", "enrollment"})
+    List<StudentMark> findByEnrollmentIdOrderByUpdatedAtDesc(Long enrollmentId);
+
     long countByAssessmentId(Long assessmentId);
 }

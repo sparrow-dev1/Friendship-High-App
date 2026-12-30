@@ -98,6 +98,34 @@ public final class TeacherHodDtos {
     ) {
     }
 
+    public record HomeroomClassItem(
+            Long classId,
+            String className,
+            int formLevel,
+            int studentCount,
+            boolean registerMarkedToday
+    ) {
+    }
+
+    public record AssignedSubjectItem(
+            Long classId,
+            String className,
+            int formLevel,
+            Long subjectId,
+            String subjectCode,
+            String subjectName,
+            int studentCount,
+            int exercisesLoggedWeek,
+            int exercisesTargetWeek
+    ) {
+    }
+
+    public record TeacherMyClassesResponse(
+            List<HomeroomClassItem> homeroomClasses,
+            List<AssignedSubjectItem> assignedSubjects
+    ) {
+    }
+
     public record TeacherTodayResponse(
             Long teacherUserId,
             String staffName,

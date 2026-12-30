@@ -11,6 +11,7 @@ import com.friendshiphigh.academics.dto.AcademicsDtos.EnrollmentResponse;
 import com.friendshiphigh.audit.AuditService;
 import com.friendshiphigh.common.ResourceNotFoundException;
 import com.friendshiphigh.parents.Parent;
+import com.friendshiphigh.parents.ParentAccountProvisioner;
 import com.friendshiphigh.parents.ParentRepository;
 import com.friendshiphigh.schools.School;
 import com.friendshiphigh.schools.SchoolRepository;
@@ -39,6 +40,7 @@ public class StudentService {
 
     private final StudentRepository studentRepository;
     private final ParentRepository parentRepository;
+    private final ParentAccountProvisioner parentAccountProvisioner;
     private final StudentGuardianRepository studentGuardianRepository;
     private final SchoolClassRepository schoolClassRepository;
     private final SchoolRepository schoolRepository;
@@ -236,27 +238,16 @@ public class StudentService {
     }
 
     private GuardianResponse linkGuardian(Student student, GuardianRequest request, boolean defaultPrimary) {
-        Parent parent = parentRepository.save(Parent.builder()
-                .firstName(request.firstName().trim())
-                .lastName(request.lastName().trim())
-                .phonePrimary(request.phonePrimary().trim())
-                .phoneSecondary(trimOrNull(request.phoneSecondary()))
-                .email(trimOrNull(request.email()))
-                .nationalId(trimOrNull(request.nationalId()))
-                .address(trimOrNull(request.address()))
-                .occupation(trimOrNull(request.occupation()))
-                .build());
-
         boolean isPrimary = request.primaryContact() != null ? request.primaryContact() : defaultPrimary;
-
-        StudentGuardian link = studentGuardianRepository.save(StudentGuardian.builder()
-                .id(new StudentGuardianId(student.getId(), parent.getId()))
-                .student(student)
-                .parent(parent)
-                .relationship(request.relationship().trim().toUpperCase())
-                .primaryContact(isPrimary)
-                .build());
-
+        var provisioned = parentAccountProvisioner.linkAndProvisionParent(
+                student,
+                request.firstName(),
+                request.lastName(),
+                request.phonePrimary(),
+                request.relationship(),
+                isPrimary
+        );
+        Parent parent = provisioned.parent();
         return new GuardianResponse(
                 parent.getId(),
                 parent.getFirstName(),
@@ -265,8 +256,8 @@ public class StudentService {
                 parent.getPhoneSecondary(),
                 parent.getEmail(),
                 parent.getOccupation(),
-                link.getRelationship(),
-                link.isPrimaryContact()
+                request.relationship().trim().toUpperCase(),
+                isPrimary
         );
     }
 

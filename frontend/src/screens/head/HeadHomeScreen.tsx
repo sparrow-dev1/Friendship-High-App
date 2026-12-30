@@ -13,6 +13,7 @@ import { headApi } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { GroupedFormBarChart } from '../../components/GroupedFormBarChart';
+import { NotificationBellButton } from '../../components/NotificationBellButton';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import { ProgressRing } from '../../components/ProgressRing';
 import { SkeletonCard } from '../../components/SkeletonCard';
@@ -112,19 +113,7 @@ export function HeadHomeScreen({ onOpenLateMarksFollowUp }: HeadHomeScreenProps)
               {getTimeGreeting()}, {displayName}
             </Text>
           </View>
-          <Pressable
-            onPress={() => setNotifModalVisible(true)}
-            accessibilityLabel="Notifications"
-            style={[
-              styles.bellButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
-            {data && data.notifications.length > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
-            ) : null}
-          </Pressable>
+          <NotificationBellButton fallbackCount={data?.notifications.length ?? 0} />
         </View>
 
         {isOffline ? <OfflineBanner onRetry={() => void refresh()} /> : null}

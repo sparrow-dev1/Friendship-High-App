@@ -27,6 +27,7 @@ import { ReportsScreen } from './src/screens/portal/ReportsScreen';
 import { EnrolOcrScreen } from './src/screens/reception/EnrolOcrScreen';
 import { SeniorMasterHomeScreen } from './src/screens/senior-master/HomeScreen';
 import { ManageClassesScreen } from './src/screens/senior-master/ManageClassesScreen';
+import { MyClassScreen } from './src/screens/senior-master/MyClassScreen';
 import { ProgressScreen } from './src/screens/senior-master/ProgressScreen';
 import { TimetableScreen } from './src/screens/senior-master/TimetableScreen';
 import { TeacherHomeScreen } from './src/screens/teacher/HomeScreen';
@@ -34,6 +35,7 @@ import { TeacherMarksMode, TeacherMarksScreen } from './src/screens/teacher/Mark
 import { TeacherTimetableScreen } from './src/screens/teacher/TimetableScreen';
 import { StudentFeesScreen } from './src/screens/student/FeesScreen';
 import { StudentHomeScreen } from './src/screens/student/HomeScreen';
+import { ParentDashboardScreen } from './src/screens/parent/ParentDashboardScreen';
 import { AccountantHomeScreen } from './src/screens/accountant/HomeScreen';
 import { AccountantPaymentsScreen } from './src/screens/accountant/PaymentsScreen';
 import {
@@ -45,6 +47,12 @@ import { AdminUsersScreen } from './src/screens/admin/AdminUsersScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { SPACING } from './src/theme/tokens';
+import {
+  configureForegroundNotifications,
+  registerDevicePushToken,
+} from './src/utils/pushNotifications';
+
+configureForegroundNotifications();
 
 const ANDROID_STATUS_BAR_PADDING =
   Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 0) + SPACING.md : 0;
@@ -66,6 +74,7 @@ function AppShell() {
   const [adminAutoCreateTicket, setAdminAutoCreateTicket] = useState(false);
   const [adminSelectedSchoolId, setAdminSelectedSchoolId] = useState<number | null>(null);
   const [manageSchoolSection, setManageSchoolSection] = useState<ManageSchoolSection>('TERMS');
+  const [seniorMasterSection, setSeniorMasterSection] = useState<'CLASSES' | 'PROGRESS'>('CLASSES');
 
   const tabs = useMemo(
     () => (user ? getTabsForRole(user.primaryRole) : null),
@@ -83,6 +92,12 @@ function AppShell() {
       setActiveTab('HOME');
     }
   }, [tabs, activeTab]);
+
+  // Register Expo push token after authentication
+  useEffect(() => {
+    if (!user) return;
+    void registerDevicePushToken();
+  }, [user]);
 
   const safeAreaStyle = [
     styles.safeArea,
@@ -156,8 +171,14 @@ function AppShell() {
         ) {
           return (
             <SeniorMasterHomeScreen
-              onOpenManageClasses={() => setActiveTab('MANAGE_CLASSES')}
-              onOpenProgress={() => setActiveTab('PROGRESS')}
+              onOpenManageClasses={() => {
+                setSeniorMasterSection('CLASSES');
+                setActiveTab('MANAGE_CLASSES');
+              }}
+              onOpenProgress={() => {
+                setSeniorMasterSection('PROGRESS');
+                setActiveTab('MANAGE_CLASSES');
+              }}
             />
           );
         }
@@ -199,14 +220,19 @@ function AppShell() {
             />
           );
         }
-        if (user.primaryRole === 'STUDENT' || user.primaryRole === 'PARENT') {
+        if (user.primaryRole === 'PARENT') {
+          return <ParentDashboardScreen onPayFees={() => setActiveTab('PORTAL_FEES')} />;
+        }
+        if (user.primaryRole === 'STUDENT') {
           return <StudentHomeScreen onPayFees={() => setActiveTab('PORTAL_FEES')} />;
         }
         return <HomeScreen />;
       case 'MANAGE_SCHOOL':
         return <ManageSchoolScreen initialSection={manageSchoolSection} />;
       case 'MANAGE_CLASSES':
-        return <ManageClassesScreen />;
+        return <ManageClassesScreen initialSection={seniorMasterSection} />;
+      case 'MY_CLASS':
+        return <MyClassScreen />;
       case 'TIMETABLE':
         if (user.primaryRole === 'TEACHER' || user.primaryRole === 'HOD') {
           return <TeacherTimetableScreen />;

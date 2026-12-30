@@ -18,6 +18,7 @@ export interface LoginResponse {
   token: string;
   username: string;
   fullName: string;
+  leadershipTitle?: string | null;
   roles: string[];
   schoolId?: number | null;
   schoolName?: string | null;
@@ -25,6 +26,7 @@ export interface LoginResponse {
   schoolLatitude?: number | null;
   schoolLongitude?: number | null;
   geofenceRadiusMeters?: number | null;
+  studentIds?: number[];
 }
 
 export interface UserProfileResponse {
@@ -32,6 +34,7 @@ export interface UserProfileResponse {
   username: string;
   email: string;
   fullName: string;
+  leadershipTitle?: string | null;
   roles: string[];
   permissions: string[];
   schoolId?: number | null;
@@ -40,6 +43,7 @@ export interface UserProfileResponse {
   schoolLatitude?: number | null;
   schoolLongitude?: number | null;
   geofenceRadiusMeters?: number | null;
+  studentIds?: number[];
 }
 
 // ------------------------------------------------------------------ Academics
@@ -895,6 +899,7 @@ export interface CreateHeadStaffRequest {
   department?: string;
   specialization?: string;
   role?: string;
+  leadershipTitle?: 'SENIOR_MASTER' | 'SENIOR_WOMAN';
   employmentType?: StaffEmploymentType;
   institution?: string;
   endDate?: string;
@@ -979,6 +984,7 @@ export interface UpsertTimetableSlotRequest {
   secondarySubjectId?: number | null;
   teacherId?: number;
   dayOfWeek: string;
+  periodId?: number | null;
   periodNumber: number;
   room?: string;
 }
@@ -998,10 +1004,112 @@ export interface TimetableSlotResponse {
   teacherId: number | null;
   teacherName: string;
   dayOfWeek: string;
+  periodId?: number | null;
+  periodLabel?: string;
   periodNumber: number;
   startTime: string;
   endTime: string;
   room: string | null;
+}
+
+export type SchoolPeriodType = 'LESSON' | 'BREAK' | 'LUNCH' | 'ASSEMBLY' | 'FREE';
+
+export interface SchoolPeriodItem {
+  id: number;
+  schoolId: number;
+  label: string;
+  startTime: string;
+  endTime: string;
+  periodType: SchoolPeriodType;
+  sortOrder: number;
+  lessonNumber: number | null;
+}
+
+export interface SchoolPeriodInput {
+  id?: number;
+  label: string;
+  startTime: string;
+  endTime: string;
+  periodType: SchoolPeriodType;
+  sortOrder?: number;
+}
+
+export interface UpsertSchoolPeriodsRequest {
+  id?: number;
+  label?: string;
+  startTime?: string;
+  endTime?: string;
+  periodType?: SchoolPeriodType;
+  sortOrder?: number;
+  replaceExisting?: boolean;
+  periods?: SchoolPeriodInput[];
+}
+
+export interface GenerateSchoolPeriodsRequest {
+  startTime: string;
+  endTime: string;
+  lessonDurationMinutes: number;
+  assemblyStart?: string;
+  assemblyDurationMinutes?: number;
+  breakStart?: string;
+  breakDurationMinutes?: number;
+  lunchStart?: string;
+  lunchDurationMinutes?: number;
+  replaceExisting?: boolean;
+}
+
+export interface TimetablePreviewRow {
+  rowIndex: number;
+  dayOfWeek: string;
+  rawPeriod: string | null;
+  rawStartTime: string | null;
+  rawEndTime: string | null;
+  rawClass: string | null;
+  rawSubject: string | null;
+  rawTeacher: string | null;
+  matchedPeriodId: number | null;
+  matchedPeriodLabel: string | null;
+  matchedPeriodNumber: number | null;
+  startTime: string | null;
+  endTime: string | null;
+  matchedClassId: number | null;
+  matchedClassName: string | null;
+  matchedSubjectId: number | null;
+  matchedSubjectName: string | null;
+  matchedTeacherId: number | null;
+  matchedTeacherName: string | null;
+  room: string | null;
+  status: 'READY' | 'NEEDS_REVIEW';
+  warning: string | null;
+}
+
+export interface TimetableParsePreviewResponse {
+  fileName: string;
+  totalRows: number;
+  readyCount: number;
+  needsReviewCount: number;
+  warnings: string[];
+  rows: TimetablePreviewRow[];
+}
+
+export interface BulkConfirmTimetableRow {
+  dayOfWeek: string;
+  periodId: number;
+  classId: number;
+  subjectId: number;
+  secondarySubjectId?: number | null;
+  teacherId?: number | null;
+  room?: string | null;
+}
+
+export interface BulkConfirmTimetableRequest {
+  replaceExisting: boolean;
+  rows: BulkConfirmTimetableRow[];
+}
+
+export interface BulkConfirmTimetableResponse {
+  savedCount: number;
+  message: string;
 }
 
 export interface ExerciseProgressItem {
@@ -1011,6 +1119,7 @@ export interface ExerciseProgressItem {
   formLevel: number;
   subjectId: number;
   subjectName: string;
+  teacherUserId?: number | null;
   teacherName: string;
   actualLogged: number;
   targetCount: number;
@@ -1095,6 +1204,79 @@ export interface TeacherClassSummary {
   registerMarkedToday: boolean;
   exercisesLoggedWeek: number;
   exercisesTargetWeek: number;
+}
+
+export interface HomeroomClassItem {
+  classId: number;
+  className: string;
+  formLevel: number;
+  studentCount: number;
+  registerMarkedToday: boolean;
+}
+
+export interface AssignedSubjectItem {
+  classId: number;
+  className: string;
+  formLevel: number;
+  subjectId: number;
+  subjectCode: string;
+  subjectName: string;
+  studentCount: number;
+  exercisesLoggedWeek: number;
+  exercisesTargetWeek: number;
+}
+
+export interface TeacherMyClassesResponse {
+  homeroomClasses: HomeroomClassItem[];
+  assignedSubjects: AssignedSubjectItem[];
+}
+
+export interface AppNotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  type: 'REMINDER' | 'LATE_MARKS' | 'REGISTER_ALERT' | 'ATTENDANCE_ALERT' | 'SYSTEM' | string;
+  senderName: string;
+  createdAt: string;
+}
+
+export interface UnreadNotificationsResponse {
+  unreadCount: number;
+  notifications: AppNotificationItem[];
+}
+
+export interface ParentSubjectResultItem {
+  subjectId: number;
+  subjectName: string;
+  assessmentName: string;
+  assessmentType: string;
+  score: number;
+  maxScore: number;
+  percentage: number;
+  grade: string;
+  teacherComment: string | null;
+}
+
+export interface ParentChildSummary {
+  studentId: number;
+  fullName: string;
+  admissionNumber: string;
+  className: string;
+  termName: string;
+  attendancePct: number;
+  presentDays: number;
+  absentDays: number;
+  passRatePct: number;
+  exercisesPct: number;
+  behaviourPct: number;
+  termResults: ParentSubjectResultItem[];
+}
+
+export interface ParentDashboardResponse {
+  parentName: string;
+  phoneNumber: string | null;
+  schoolName: string;
+  children: ParentChildSummary[];
 }
 
 export interface TeacherTodayResponse {

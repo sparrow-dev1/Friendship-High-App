@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
-import { academicsApi, seniorMasterApi } from '../../api/endpoints';
+import { academicsApi, headApi, seniorMasterApi } from '../../api/endpoints';
 import {
+  ExerciseProgressItem,
   ExerciseProgressResponse,
   ExerciseTargetResponse,
   ManagedClassItem,
@@ -26,6 +27,7 @@ import {
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { GroupedFormBarChart } from '../../components/GroupedFormBarChart';
+import { NotificationBellButton } from '../../components/NotificationBellButton';
 import { OfflineBanner } from '../../components/OfflineBanner';
 import {
   PROGRESS_HIGH_COLOR,
@@ -59,7 +61,7 @@ export function SeniorMasterHomeScreen({
   const { colors } = useTheme();
   const { user } = useAuth();
   const [notifModalVisible, setNotifModalVisible] = useState(false);
-  const [classesExpanded, setClassesExpanded] = useState(false);
+  const [subScreen, setSubScreen] = useState<'HOME' | 'CLASSES_TARGETS'>('HOME');
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -78,6 +80,12 @@ export function SeniorMasterHomeScreen({
   const [previewData, setPreviewData] = useState<TimetableUploadPreviewResponse | null>(null);
   const [replaceExisting, setReplaceExisting] = useState(true);
   const [publishing, setPublishing] = useState(false);
+
+  // Remind Teacher Modal state
+  const [remindTarget, setRemindTarget] = useState<ExerciseProgressItem | null>(null);
+  const [remindSubject, setRemindSubject] = useState('');
+  const [remindMessage, setRemindMessage] = useState('');
+  const [sendingReminder, setSendingReminder] = useState(false);
 
   const { data, loading, refreshing, error, isOffline, refresh } = useApi<{
     progress: ExerciseProgressResponse;
@@ -101,9 +109,54 @@ export function SeniorMasterHomeScreen({
   );
 
   const progress = data?.progress ?? null;
-  const roleTitle = user?.primaryRole === 'SENIOR_WOMAN' ? 'SENIOR WOMAN' : 'SENIOR MASTER';
-  const displayName = user?.fullName?.trim() || 'Senior Master';
+  const resolvedTitle =
+    user?.leadershipTitle === 'SENIOR_WOMAN' || user?.primaryRole === 'SENIOR_WOMAN'
+      ? 'SENIOR WOMAN'
+      : user?.leadershipTitle === 'SENIOR_MASTER' || user?.primaryRole === 'SENIOR_MASTER'
+        ? 'SENIOR MASTER'
+        : 'SENIOR TEACHER';
+  const roleTitle = resolvedTitle;
+  const displayName = user?.fullName?.trim() || 'Senior Teacher';
   const behindItems = (progress?.items ?? []).filter((i) => i.behindTarget).slice(0, 4);
+
+  const openRemindModal = (item: ExerciseProgressItem) => {
+    setRemindTarget(item);
+    setRemindSubject(`Exercise Target Follow-Up: ${item.className} ${item.subjectName}`);
+    setRemindMessage(
+      `Dear ${item.teacherName}, please log your remaining exercises for ${item.className} ${item.subjectName} (${item.actualLogged}/${item.targetCount} logged so far, ${item.progressPct}%). Keep up the great effort!`
+    );
+    setActionError(null);
+  };
+
+  const handleSendReminder = async () => {
+    if (!remindTarget) return;
+    if (!remindSubject.trim() || !remindMessage.trim()) {
+      setActionError('Enter both a reminder subject and message.');
+      return;
+    }
+    if (!remindTarget.teacherUserId) {
+      setNotice(
+        `Reminder queued for ${remindTarget.teacherName} (${remindTarget.className} · ${remindTarget.subjectName}).`
+      );
+      setRemindTarget(null);
+      return;
+    }
+    setSendingReminder(true);
+    setActionError(null);
+    try {
+      await headApi.sendStaffReminder(remindTarget.teacherUserId, {
+        category: 'EXERCISE_TARGET',
+        subject: remindSubject.trim(),
+        message: remindMessage.trim(),
+      });
+      setNotice(`In-app reminder sent to ${remindTarget.teacherName}.`);
+      setRemindTarget(null);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to send reminder.');
+    } finally {
+      setSendingReminder(false);
+    }
+  };
 
   const openAddSlotModal = () => {
     setSlotClassId(data?.classes[0]?.id ?? null);
@@ -209,6 +262,123 @@ export function SeniorMasterHomeScreen({
     }
   };
 
+  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
@@ -226,19 +396,7 @@ export function SeniorMasterHomeScreen({
               {getTimeGreeting()}, {displayName}
             </Text>
           </View>
-          <Pressable
-            onPress={() => setNotifModalVisible(true)}
-            accessibilityLabel="Notifications"
-            style={[
-              styles.bellButton,
-              { backgroundColor: colors.card, borderColor: colors.border },
-            ]}
-          >
-            <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
-            {progress && progress.behindTargetCount > 0 ? (
-              <View style={[styles.bellDot, { backgroundColor: colors.primaryColor }]} />
-            ) : null}
-          </Pressable>
+          <NotificationBellButton fallbackCount={progress?.behindTargetCount ?? 0} />
         </View>
 
         {isOffline ? <OfflineBanner onRetry={() => void refresh()} /> : null}
@@ -289,26 +447,26 @@ export function SeniorMasterHomeScreen({
               </View>
             </Pressable>
 
-            {/* CARD 2: Classes & Targets — expands INLINE on Home */}
-            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <Pressable
-                onPress={() => setClassesExpanded((prev) => !prev)}
-                style={styles.rowBetween}
-              >
+            {/* CARD 2: Classes & Targets — opens dedicated page on tap */}
+            <Pressable
+              onPress={() => setSubScreen('CLASSES_TARGETS')}
+              style={({ pressed }) => [
+                styles.card,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <View style={styles.rowBetween}>
                 <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
                   Classes &amp; Targets
                 </Text>
-                <Ionicons
-                  name={classesExpanded ? 'chevron-up' : 'chevron-down'}
-                  size={18}
-                  color={colors.textSecondary}
-                />
-              </Pressable>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </View>
 
-              <Pressable
-                onPress={() => setClassesExpanded((prev) => !prev)}
-                style={styles.splitRow}
-              >
+              <View style={styles.splitRow}>
                 <View style={styles.metricCol}>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
                     Active Classes
@@ -326,47 +484,8 @@ export function SeniorMasterHomeScreen({
                     {data?.targets.length ?? progress.targetsCount}
                   </Text>
                 </View>
-              </Pressable>
-
-              {classesExpanded ? (
-                <View style={[styles.inlineExpanded, { borderTopColor: colors.border }]}>
-                  <View style={styles.rowBetween}>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
-                      ACTIVE CLASSES &amp; CLASS TEACHERS
-                    </Text>
-                    <Pressable onPress={onOpenManageClasses}>
-                      <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
-                        Manage All
-                      </Text>
-                    </Pressable>
-                  </View>
-                  {(data?.classes ?? []).length === 0 ? (
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      No classes created yet. Use Manage Classes to add Form 1–6 streams.
-                    </Text>
-                  ) : (
-                    (data?.classes ?? []).map((cls) => (
-                      <View
-                        key={cls.id}
-                        style={[styles.inlineClassRow, { borderTopColor: colors.border }]}
-                      >
-                        <View style={styles.flex}>
-                          <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
-                            {cls.displayName}
-                          </Text>
-                          <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                            Class Teacher: {cls.classTeacherName || 'Unassigned'} · {cls.subjectTeachers.length} subjects
-                          </Text>
-                        </View>
-                        <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
-                          {cls.targetsCount} targets
-                        </Text>
-                      </View>
-                    ))
-                  )}
-                </View>
-              ) : null}
-            </View>
+              </View>
+            </Pressable>
 
             {/* TIMETABLE & QUICK ACTIONS: Add Slot + Upload Timetable + Manage Classes */}
             <View style={styles.sectionBlock}>
@@ -454,7 +573,7 @@ export function SeniorMasterHomeScreen({
                 </Text>
                 <Pressable onPress={onOpenProgress}>
                   <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '600' }]}>
-                    View All
+                    View Full Progress →
                   </Text>
                 </Pressable>
               </View>
@@ -472,9 +591,8 @@ export function SeniorMasterHomeScreen({
                 </View>
               ) : (
                 behindItems.map((item, idx) => (
-                  <Pressable
+                  <View
                     key={item.targetId}
-                    onPress={onOpenProgress}
                     style={[
                       styles.attentionRow,
                       idx > 0 && {
@@ -483,7 +601,7 @@ export function SeniorMasterHomeScreen({
                       },
                     ]}
                   >
-                    <View style={[styles.dot, { backgroundColor: PROGRESS_LOW_COLOR }]} />
+                    <View style={[styles.dot, { backgroundColor: colors.primaryColor }]} />
                     <View style={styles.flex}>
                       <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
                         {item.className} · {item.subjectName}
@@ -495,17 +613,38 @@ export function SeniorMasterHomeScreen({
                     <Text style={[TYPOGRAPHY.caption, { color: PROGRESS_LOW_COLOR, fontWeight: '700' }]}>
                       Behind
                     </Text>
-                  </Pressable>
+                    <Pressable
+                      onPress={() => openRemindModal(item)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: colors.primaryButtonBg,
+                          borderColor: colors.primaryButtonBg,
+                          paddingVertical: 5,
+                          paddingHorizontal: 10,
+                        },
+                      ]}
+                    >
+                      <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                        Remind
+                      </Text>
+                    </Pressable>
+                  </View>
                 ))
               )}
             </View>
 
             {/* CHART: Exercise Progress by Form */}
             <View style={[styles.chartCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-              <View style={styles.chartHeader}>
+              <View style={[styles.chartHeader, styles.rowBetween]}>
                 <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
                   Target Progress by Form
                 </Text>
+                <Pressable onPress={onOpenProgress}>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '600' }]}>
+                    View Full Progress →
+                  </Text>
+                </Pressable>
               </View>
               <GroupedFormBarChart groups={progress.formProgressGroups} />
             </View>
@@ -540,7 +679,124 @@ export function SeniorMasterHomeScreen({
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                 {(data?.classes ?? []).map((cls) => {
                   const active = slotClassId === cls.id;
-                  return (
+                  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  return (
                     <Pressable
                       key={cls.id}
                       onPress={() => setSlotClassId(cls.id)}
@@ -564,7 +820,124 @@ export function SeniorMasterHomeScreen({
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                 {(data?.subjects ?? []).map((s) => {
                   const active = slotSubjectId === s.id;
-                  return (
+                  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  return (
                     <Pressable
                       key={s.id}
                       onPress={() => setSlotSubjectId(s.id)}
@@ -588,7 +961,124 @@ export function SeniorMasterHomeScreen({
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
                 {(data?.teachers ?? []).map((t) => {
                   const active = slotTeacherId === t.userId;
-                  return (
+                  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  return (
                     <Pressable
                       key={t.userId}
                       onPress={() => setSlotTeacherId(t.userId)}
@@ -612,7 +1102,124 @@ export function SeniorMasterHomeScreen({
               <View style={styles.chipRowWrap}>
                 {DAYS.map((d) => {
                   const active = slotDay === d;
-                  return (
+                  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  return (
                     <Pressable
                       key={d}
                       onPress={() => setSlotDay(d)}
@@ -636,7 +1243,124 @@ export function SeniorMasterHomeScreen({
               <View style={styles.chipRowWrap}>
                 {PERIODS.map((p) => {
                   const active = slotPeriod === p;
-                  return (
+                  if (subScreen === 'CLASSES_TARGETS' && progress) {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
+      >
+        <View style={styles.inner}>
+          <Pressable
+            onPress={() => setSubScreen('HOME')}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+          >
+            <Ionicons name="arrow-back" size={18} color={colors.activeTab} />
+            <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+              Back to Home
+            </Text>
+          </Pressable>
+
+          <View style={styles.rowBetween}>
+            <View style={styles.flex}>
+              <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary }]}>
+                Classes &amp; Targets
+              </Text>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                {data?.classes.length ?? progress.activeClassesCount} active classes ·{' '}
+                {data?.targets.length ?? progress.targetsCount} exercise targets
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSubScreen('HOME');
+                onOpenManageClasses();
+              }}
+              style={[
+                styles.chip,
+                {
+                  backgroundColor: colors.primaryButtonBg,
+                  borderColor: colors.primaryButtonBg,
+                },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Manage All
+              </Text>
+            </Pressable>
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              ACTIVE CLASSES &amp; TEACHERS
+            </Text>
+            {(data?.classes ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No classes created yet. Tap Manage All to create Form 1–6 classes.
+              </Text>
+            ) : (
+              (data?.classes ?? []).map((cls, idx) => (
+                <View
+                  key={cls.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '700' }]}>
+                      {cls.displayName}
+                    </Text>
+                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                      Class Teacher: {cls.classTeacherName || 'Unassigned'} ·{' '}
+                      {cls.subjectTeachers.length} subject(s)
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.activeTab, fontWeight: '700' }]}>
+                    {cls.targetsCount} targets
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary, fontWeight: '700' }]}>
+              EXERCISE TARGETS (WEEKLY / MONTHLY / TERMLY)
+            </Text>
+            {(data?.targets ?? []).length === 0 ? (
+              <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
+                No exercise targets configured yet.
+              </Text>
+            ) : (
+              (data?.targets ?? []).map((t, idx) => (
+                <View
+                  key={t.id}
+                  style={[
+                    styles.inlineClassRow,
+                    idx === 0 && { borderTopWidth: 0, paddingTop: 2 },
+                    { borderTopColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.flex}>
+                    <Text style={[TYPOGRAPHY.body, { color: colors.textPrimary, fontWeight: '600' }]}>
+                      {t.className} · {t.subjectName}
+                    </Text>
+                  </View>
+                  <Text style={[TYPOGRAPHY.caption, { color: colors.primaryColor, fontWeight: '700' }]}>
+                    {t.weeklyTarget}/wk · {t.monthlyTarget}/mo · {t.termlyTarget}/term
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  return (
                     <Pressable
                       key={p}
                       onPress={() => setSlotPeriod(p)}
@@ -768,6 +1492,74 @@ export function SeniorMasterHomeScreen({
             ) : null}
           </View>
         </View>
+      </Modal>
+
+      {/* REMIND TEACHER MODAL */}
+      <Modal
+        visible={remindTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRemindTarget(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setRemindTarget(null)} />
+          <View style={[styles.modalSheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.rowBetween}>
+              <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
+                Remind · {remindTarget?.teacherName}
+              </Text>
+              <Pressable onPress={() => setRemindTarget(null)}>
+                <Ionicons name="close" size={20} color={colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={remindSubject}
+              onChangeText={setRemindSubject}
+              placeholder="Reminder subject"
+              placeholderTextColor={colors.textSecondary}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.textPrimary },
+              ]}
+            />
+
+            <TextInput
+              value={remindMessage}
+              onChangeText={setRemindMessage}
+              placeholder="Reminder message"
+              placeholderTextColor={colors.textSecondary}
+              multiline
+              numberOfLines={4}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                  minHeight: 92,
+                  textAlignVertical: 'top',
+                },
+              ]}
+            />
+
+            <Pressable
+              disabled={sendingReminder}
+              onPress={() => void handleSendReminder()}
+              style={[
+                styles.primaryBtn,
+                { backgroundColor: colors.primaryButtonBg, opacity: sendingReminder ? 0.6 : 1 },
+              ]}
+            >
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                {sendingReminder ? 'Sending...' : 'Send Reminder'}
+              </Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Notifications Modal */}

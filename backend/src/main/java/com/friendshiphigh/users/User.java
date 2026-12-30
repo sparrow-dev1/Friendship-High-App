@@ -62,6 +62,12 @@ public class User implements TenantScoped {
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
+    @Column(name = "leadership_title", length = 30)
+    private String leadershipTitle;
+
+    @Column(name = "expo_push_token", length = 255)
+    private String expoPushToken;
+
     @Builder.Default
     @Column(name = "is_active", nullable = false)
     private boolean active = true;

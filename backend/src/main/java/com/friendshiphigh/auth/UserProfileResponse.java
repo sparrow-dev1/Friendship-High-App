@@ -17,6 +17,7 @@ public class UserProfileResponse {
     private String username;
     private String email;
     private String fullName;
+    private String leadershipTitle;
     private List<String> roles;
     private List<String> permissions;
     private Long schoolId;
@@ -25,4 +26,5 @@ public class UserProfileResponse {
     private Double schoolLatitude;
     private Double schoolLongitude;
     private Integer geofenceRadiusMeters;
+    private List<Long> studentIds;
 }

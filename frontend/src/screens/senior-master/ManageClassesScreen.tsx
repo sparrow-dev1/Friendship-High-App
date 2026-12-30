@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -12,19 +12,27 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { academicsApi, seniorMasterApi } from '../../api/endpoints';
+import { academicsApi, schoolPeriodsApi, seniorMasterApi } from '../../api/endpoints';
 import {
   ExerciseTargetResponse,
   ManagedClassItem,
+  SchoolPeriodItem,
   SubjectResponse,
   TeacherOptionItem,
 } from '../../api/types';
+import { BellScheduleSection } from '../../components/BellScheduleSection';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { SkeletonCard } from '../../components/SkeletonCard';
+import { TimetableUploadPreviewModal } from '../../components/TimetableUploadPreviewModal';
 import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
+import { ProgressScreen } from './ProgressScreen';
+
+interface ManageClassesScreenProps {
+  initialSection?: 'CLASSES' | 'BELL_SCHEDULE' | 'PROGRESS';
+}
 
 const FORM_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 const STREAM_PRESETS = ['Science', 'Humanities', 'Commercials', 'Arts', 'A', 'B'] as const;
@@ -35,9 +43,16 @@ function formLabel(level: number): string {
   return `Form ${level}`;
 }
 
-export function ManageClassesScreen() {
+export function ManageClassesScreen({ initialSection = 'CLASSES' }: ManageClassesScreenProps) {
   const { colors } = useTheme();
+  const [topSection, setTopSection] = useState<'CLASSES' | 'BELL_SCHEDULE' | 'PROGRESS'>(initialSection);
   const [selectedFormFilter, setSelectedFormFilter] = useState<number | 'ALL'>('ALL');
+  const [schoolPeriods, setSchoolPeriods] = useState<SchoolPeriodItem[]>([]);
+  const [uploadModalVisible, setUploadModalVisible] = useState(false);
+
+  useEffect(() => {
+    setTopSection(initialSection);
+  }, [initialSection]);
   const [notice, setNotice] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -72,12 +87,14 @@ export function ManageClassesScreen() {
     targets: ExerciseTargetResponse[];
   }>(
     async () => {
-      const [classes, subjects, teachers, targets] = await Promise.all([
+      const [classes, subjects, teachers, targets, periods] = await Promise.all([
         seniorMasterApi.listManagedClasses(),
         academicsApi.getSubjects(true),
         seniorMasterApi.listTeachers(),
         seniorMasterApi.listTargets(),
+        schoolPeriodsApi.list().catch(() => [] as SchoolPeriodItem[]),
       ]);
+      setSchoolPeriods(periods);
       return { classes, subjects, teachers, targets };
     },
     [],
@@ -239,6 +256,128 @@ export function ManageClassesScreen() {
     }
   };
 
+  if (topSection === 'PROGRESS') {
+    return (
+      <View style={[styles.container, { backgroundColor: colors.background }]}>
+        <View style={styles.segmentTopWrapper}>
+          <View
+            style={[
+              styles.segmentWrap,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            {(['CLASSES', 'BELL_SCHEDULE', 'PROGRESS'] as const).map((tab) => {
+              const active = topSection === tab;
+              return (
+                <Pressable
+                  key={tab}
+                  onPress={() => setTopSection(tab)}
+                  style={[
+                    styles.segmentBtn,
+                    active && { backgroundColor: colors.primaryButtonBg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: active ? colors.primaryButtonText : colors.textPrimary,
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {tab === 'CLASSES' ? 'Classes' : tab === 'BELL_SCHEDULE' ? 'Bell Schedule' : 'Progress'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        <ProgressScreen />
+      </View>
+    );
+  }
+
+  if (topSection === 'BELL_SCHEDULE') {
+    return (
+      <ScrollView
+        style={[styles.container, { backgroundColor: colors.background }]}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <View style={styles.inner}>
+          <View
+            style={[
+              styles.segmentWrap,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            {(['CLASSES', 'BELL_SCHEDULE', 'PROGRESS'] as const).map((tab) => {
+              const active = topSection === tab;
+              return (
+                <Pressable
+                  key={tab}
+                  onPress={() => setTopSection(tab)}
+                  style={[
+                    styles.segmentBtn,
+                    active && { backgroundColor: colors.primaryButtonBg },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      TYPOGRAPHY.caption,
+                      {
+                        color: active ? colors.primaryButtonText : colors.textPrimary,
+                        fontWeight: '700',
+                      },
+                    ]}
+                  >
+                    {tab === 'CLASSES' ? 'Classes' : tab === 'BELL_SCHEDULE' ? 'Bell Schedule' : 'Progress'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.rowBetween}>
+            <Text style={[TYPOGRAPHY.pageTitle, { color: colors.textPrimary, flex: 1 }]}>
+              Bell Schedule &amp; Timetable Upload
+            </Text>
+            <Pressable
+              onPress={() => setUploadModalVisible(true)}
+              style={[styles.addBtn, { backgroundColor: colors.primaryButtonBg }]}
+            >
+              <Ionicons name="cloud-upload-outline" size={16} color={colors.primaryButtonText} />
+              <Text style={[TYPOGRAPHY.caption, { color: colors.primaryButtonText, fontWeight: '700' }]}>
+                Upload Timetable
+              </Text>
+            </Pressable>
+          </View>
+
+          {notice ? (
+            <View style={{ backgroundColor: colors.successBg, borderColor: colors.successText, borderWidth: 1, borderRadius: RADII.md, padding: SPACING.sm }}>
+              <Text style={[TYPOGRAPHY.caption, { color: colors.successText, fontWeight: '600' }]}>{notice}</Text>
+            </View>
+          ) : null}
+
+          <BellScheduleSection onScheduleUpdated={setSchoolPeriods} />
+
+          <TimetableUploadPreviewModal
+            visible={uploadModalVisible}
+            onClose={() => setUploadModalVisible(false)}
+            onSaved={(msg) => {
+              setNotice(msg);
+              void refresh();
+            }}
+            periods={schoolPeriods}
+            classes={data?.classes ?? []}
+            subjects={data?.subjects ?? []}
+            teachers={data?.teachers ?? []}
+          />
+        </View>
+      </ScrollView>
+    );
+  }
+
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: colors.background }]}
@@ -246,6 +385,40 @@ export function ManageClassesScreen() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
       <View style={styles.inner}>
+        {/* Subtle Top Segmented Toggle: Classes | Bell Schedule | Progress */}
+        <View
+          style={[
+            styles.segmentWrap,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          {(['CLASSES', 'BELL_SCHEDULE', 'PROGRESS'] as const).map((tab) => {
+            const active = topSection === tab;
+            return (
+              <Pressable
+                key={tab}
+                onPress={() => setTopSection(tab)}
+                style={[
+                  styles.segmentBtn,
+                  active && { backgroundColor: colors.primaryButtonBg },
+                ]}
+              >
+                <Text
+                  style={[
+                    TYPOGRAPHY.caption,
+                    {
+                      color: active ? colors.primaryButtonText : colors.textPrimary,
+                      fontWeight: '700',
+                    },
+                  ]}
+                >
+                  {tab === 'CLASSES' ? 'Classes' : tab === 'BELL_SCHEDULE' ? 'Bell Schedule' : 'Progress'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
         {/* Header */}
         <View style={styles.rowBetween}>
           <View style={styles.flex}>
@@ -855,6 +1028,26 @@ export function ManageClassesScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  segmentTopWrapper: {
+    paddingTop: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    alignItems: 'center',
+  },
+  segmentWrap: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: RADII.md,
+    padding: 4,
+    gap: 4,
+    width: '100%',
+    maxWidth: 680,
+  },
+  segmentBtn: {
+    flex: 1,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+  },
   scrollContent: {
     paddingVertical: SPACING.md,
     paddingHorizontal: SPACING.lg,

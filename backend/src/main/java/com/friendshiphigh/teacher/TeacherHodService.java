@@ -6,6 +6,8 @@ import com.friendshiphigh.academics.SchoolClass;
 import com.friendshiphigh.academics.SchoolClassRepository;
 import com.friendshiphigh.academics.Subject;
 import com.friendshiphigh.academics.SubjectRepository;
+import com.friendshiphigh.academics.TeacherAllocation;
+import com.friendshiphigh.academics.TeacherAllocationRepository;
 import com.friendshiphigh.academics.TeacherProfile;
 import com.friendshiphigh.academics.TeacherProfileRepository;
 import com.friendshiphigh.academics.Term;
@@ -35,6 +37,7 @@ import com.friendshiphigh.seniormaster.TimetableSlot;
 import com.friendshiphigh.seniormaster.TimetableSlotRepository;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignHodResponse;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.AssignedSubjectItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.ClassStudentRow;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentReportRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.CreateDepartmentRequest;
@@ -43,6 +46,7 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.DepartmentReportResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.HodAssessmentReviewItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.HodDepartmentOverviewResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.HodTeacherProgressItem;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.HomeroomClassItem;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.LogExerciseRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.LogExerciseResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.NextDueItem;
@@ -57,6 +61,7 @@ import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInRequest;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherCheckInResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherClassSummary;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherLessonItem;
+import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherMyClassesResponse;
 import com.friendshiphigh.teacher.dto.TeacherHodDtos.TeacherTodayResponse;
 import com.friendshiphigh.users.Role;
 import com.friendshiphigh.users.RoleRepository;
@@ -107,6 +112,7 @@ public class TeacherHodService {
     private final DepartmentRepository departmentRepository;
     private final DepartmentReportRepository departmentReportRepository;
     private final TeacherProfileRepository teacherProfileRepository;
+    private final TeacherAllocationRepository teacherAllocationRepository;
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final TermRepository termRepository;
@@ -221,9 +227,9 @@ public class TeacherHodService {
         checkin.setLongitude(request.longitude());
         checkin.setDistanceMeters(distanceMeters);
         checkin.setMethod(configured ? "GPS_GEOFENCE" : "GPS_UNCONFIGURED");
-        if (checkin.getCheckedInAt() == null) {
-            checkin.setCheckedInAt(OffsetDateTime.now(HARARE_ZONE));
-        }
+        checkin.setStatus("PRESENT");
+        checkin.setAutoMarked(false);
+        checkin.setCheckedInAt(OffsetDateTime.now(HARARE_ZONE));
 
         StaffAttendanceCheckin saved = staffAttendanceCheckinRepository.save(checkin);
 
@@ -422,11 +428,18 @@ public class TeacherHodService {
         Term term = termOpt.get();
         List<TimetableSlot> mySlots = timetableSlotRepository
                 .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(term.getId(), teacherUserId);
+        List<TeacherAllocation> myAllocations = profile != null
+                ? teacherAllocationRepository.findByTeacherIdAndAcademicYearId(
+                        profile.getId(), term.getAcademicYear().getId())
+                : List.of();
 
         // Determine which classes have attendance marked today
         Set<Long> myClassIds = new HashSet<>();
         for (TimetableSlot s : mySlots) {
             myClassIds.add(s.getSchoolClass().getId());
+        }
+        for (TeacherAllocation a : myAllocations) {
+            myClassIds.add(a.getSchoolClass().getId());
         }
 
         Map<Long, Integer> studentCountByClass = new HashMap<>();
@@ -475,10 +488,17 @@ public class TeacherHodService {
 
         // Compute weekly exercises logged vs Senior Master targets for this teacher's (class, subject) pairs
         record ClassSubjectKey(Long classId, Long subjectId) {}
-        Map<ClassSubjectKey, TimetableSlot> uniqueClassSubjects = new LinkedHashMap<>();
+        record AssignedPair(SchoolClass schoolClass, Subject subject) {}
+        Map<ClassSubjectKey, AssignedPair> uniqueClassSubjects = new LinkedHashMap<>();
         for (TimetableSlot s : mySlots) {
             uniqueClassSubjects.putIfAbsent(
-                    new ClassSubjectKey(s.getSchoolClass().getId(), s.getSubject().getId()), s);
+                    new ClassSubjectKey(s.getSchoolClass().getId(), s.getSubject().getId()),
+                    new AssignedPair(s.getSchoolClass(), s.getSubject()));
+        }
+        for (TeacherAllocation a : myAllocations) {
+            uniqueClassSubjects.putIfAbsent(
+                    new ClassSubjectKey(a.getSchoolClass().getId(), a.getSubject().getId()),
+                    new AssignedPair(a.getSchoolClass(), a.getSubject()));
         }
 
         Map<ClassSubjectKey, Integer> weeklyTargetByKey = new HashMap<>();
@@ -523,9 +543,9 @@ public class TeacherHodService {
         }
 
         Set<Long> addedRegisterDue = new HashSet<>();
-        for (Map.Entry<ClassSubjectKey, TimetableSlot> entry : uniqueClassSubjects.entrySet()) {
+        for (Map.Entry<ClassSubjectKey, AssignedPair> entry : uniqueClassSubjects.entrySet()) {
             ClassSubjectKey key = entry.getKey();
-            TimetableSlot sample = entry.getValue();
+            AssignedPair sample = entry.getValue();
             int actual = weeklyActualByKey.getOrDefault(key, 0);
             int target = weeklyTargetByKey.getOrDefault(key, 3);
             totalExercisesLogged += actual;
@@ -533,12 +553,12 @@ public class TeacherHodService {
 
             boolean regMarked = markedClassIdsToday.contains(key.classId());
             assignedClasses.add(new TeacherClassSummary(
-                    sample.getSchoolClass().getId(),
-                    sample.getSchoolClass().getDisplayName(),
-                    sample.getSchoolClass().getFormLevel(),
-                    sample.getSubject().getId(),
-                    shortCode(sample.getSubject()),
-                    sample.getSubject().getName(),
+                    sample.schoolClass().getId(),
+                    sample.schoolClass().getDisplayName(),
+                    sample.schoolClass().getFormLevel(),
+                    sample.subject().getId(),
+                    shortCode(sample.subject()),
+                    sample.subject().getName(),
                     studentCountByClass.getOrDefault(key.classId(), 0),
                     regMarked,
                     actual,
@@ -548,7 +568,7 @@ public class TeacherHodService {
             if (!regMarked && addedRegisterDue.add(key.classId())) {
                 nextDue.add(new NextDueItem(
                         "REGISTER",
-                        sample.getSchoolClass().getDisplayName() + " Register",
+                        sample.schoolClass().getDisplayName() + " Register",
                         "Daily attendance not yet submitted",
                         key.classId(),
                         key.subjectId()
@@ -557,7 +577,7 @@ public class TeacherHodService {
             if (actual < target) {
                 nextDue.add(new NextDueItem(
                         "EXERCISE",
-                        sample.getSchoolClass().getDisplayName() + " " + shortCode(sample.getSubject()),
+                        sample.schoolClass().getDisplayName() + " " + shortCode(sample.subject()),
                         actual + " of " + target + " weekly exercises logged",
                         key.classId(),
                         key.subjectId()
@@ -586,6 +606,112 @@ public class TeacherHodService {
                 assignedClasses,
                 nextDue.stream().limit(6).toList()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public TeacherMyClassesResponse getMyClasses(Long teacherUserId) {
+        Optional<Term> termOpt = resolveCurrentTerm();
+        LocalDate today = LocalDate.now(HARARE_ZONE);
+
+        List<SchoolClass> activeClasses = schoolClassRepository.findByActiveTrueOrderByFormLevelAscStreamNameAsc();
+        List<SchoolClass> homeroomEntities = activeClasses.stream()
+                .filter(c -> c.getClassTeacher() != null && c.getClassTeacher().getId().equals(teacherUserId))
+                .toList();
+
+        if (termOpt.isEmpty()) {
+            List<HomeroomClassItem> homerooms = homeroomEntities.stream()
+                    .map(c -> new HomeroomClassItem(c.getId(), c.getDisplayName(), c.getFormLevel(), 0, false))
+                    .toList();
+            return new TeacherMyClassesResponse(homerooms, List.of());
+        }
+
+        Term term = termOpt.get();
+        Map<Long, Integer> studentCountByClass = new HashMap<>();
+        for (Object[] row : enrollmentRepository.countBySchoolClassForTerm(term.getId())) {
+            studentCountByClass.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+        }
+        Set<Long> markedTodayIds = new HashSet<>(
+                attendanceRecordRepository.findDistinctClassIdsMarkedOnDate(term.getId(), today));
+
+        List<HomeroomClassItem> homeroomClasses = homeroomEntities.stream()
+                .map(c -> new HomeroomClassItem(
+                        c.getId(),
+                        c.getDisplayName(),
+                        c.getFormLevel(),
+                        studentCountByClass.getOrDefault(c.getId(), 0),
+                        markedTodayIds.contains(c.getId())))
+                .toList();
+
+        // Strictly collect ONLY subjects explicitly assigned to teacherUserId
+        TeacherProfile profile = teacherProfileRepository.findByUserId(teacherUserId).orElse(null);
+        List<TimetableSlot> mySlots = timetableSlotRepository
+                .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(term.getId(), teacherUserId);
+        List<TeacherAllocation> myAllocations = profile != null
+                ? teacherAllocationRepository.findByTeacherIdAndAcademicYearId(
+                        profile.getId(), term.getAcademicYear().getId())
+                : List.of();
+
+        record ClassSubjectKey(Long classId, Long subjectId) {}
+        record AssignedPair(SchoolClass schoolClass, Subject subject) {}
+        Map<ClassSubjectKey, AssignedPair> assignedPairs = new LinkedHashMap<>();
+
+        for (TeacherAllocation alloc : myAllocations) {
+            assignedPairs.putIfAbsent(
+                    new ClassSubjectKey(alloc.getSchoolClass().getId(), alloc.getSubject().getId()),
+                    new AssignedPair(alloc.getSchoolClass(), alloc.getSubject()));
+        }
+        for (TimetableSlot slot : mySlots) {
+            assignedPairs.putIfAbsent(
+                    new ClassSubjectKey(slot.getSchoolClass().getId(), slot.getSubject().getId()),
+                    new AssignedPair(slot.getSchoolClass(), slot.getSubject()));
+            if (slot.getSecondarySubject() != null) {
+                assignedPairs.putIfAbsent(
+                        new ClassSubjectKey(slot.getSchoolClass().getId(), slot.getSecondarySubject().getId()),
+                        new AssignedPair(slot.getSchoolClass(), slot.getSecondarySubject()));
+            }
+        }
+
+        Map<ClassSubjectKey, Integer> weeklyTargetByKey = new HashMap<>();
+        for (ExerciseTarget et : exerciseTargetRepository
+                .findByTermIdOrderBySchoolClassFormLevelAscSchoolClassStreamNameAscSubjectNameAsc(term.getId())) {
+            weeklyTargetByKey.put(
+                    new ClassSubjectKey(et.getSchoolClass().getId(), et.getSubject().getId()),
+                    et.getWeeklyTarget());
+        }
+
+        OffsetDateTime weekCutoff = OffsetDateTime.now().minusDays(7);
+        Map<ClassSubjectKey, Integer> weeklyActualByKey = new HashMap<>();
+        for (Assessment a : assessmentRepository.findByTermIdOrderByCreatedAtDesc(term.getId())) {
+            if (a.getAssessmentType() == AssessmentType.END_OF_TERM_PAPER) {
+                continue;
+            }
+            if (a.getCreatedAt() != null && a.getCreatedAt().isBefore(weekCutoff)) {
+                continue;
+            }
+            ClassSubjectKey key = new ClassSubjectKey(a.getSchoolClass().getId(), a.getSubject().getId());
+            if (assignedPairs.containsKey(key)) {
+                weeklyActualByKey.merge(key, 1, Integer::sum);
+            }
+        }
+
+        List<AssignedSubjectItem> assignedSubjects = new ArrayList<>();
+        for (Map.Entry<ClassSubjectKey, AssignedPair> entry : assignedPairs.entrySet()) {
+            ClassSubjectKey key = entry.getKey();
+            AssignedPair pair = entry.getValue();
+            assignedSubjects.add(new AssignedSubjectItem(
+                    key.classId(),
+                    pair.schoolClass().getDisplayName(),
+                    pair.schoolClass().getFormLevel(),
+                    key.subjectId(),
+                    shortCode(pair.subject()),
+                    pair.subject().getName(),
+                    studentCountByClass.getOrDefault(key.classId(), 0),
+                    weeklyActualByKey.getOrDefault(key, 0),
+                    weeklyTargetByKey.getOrDefault(key, 3)
+            ));
+        }
+
+        return new TeacherMyClassesResponse(homeroomClasses, assignedSubjects);
     }
 
     @Transactional(readOnly = true)
@@ -659,6 +785,7 @@ public class TeacherHodService {
             }
             record.setStatus(status);
             record.setRemarks(item.remarks() != null && !item.remarks().isBlank() ? item.remarks().trim() : null);
+            record.setAutoMarked(false);
             record.setRecordedBy(actor);
             toSave.add(record);
         }
@@ -688,7 +815,7 @@ public class TeacherHodService {
     public LogExerciseResponse logExercise(LogExerciseRequest request, Long actorUserId) {
         Term term = resolveCurrentTerm()
                 .orElseThrow(() -> new BadRequestException("No active academic term configured"));
-        requireTeacherAssignedToClass(actorUserId, term.getId(), request.classId());
+        requireTeacherAssignedToClassAndSubject(actorUserId, term.getId(), request.classId(), request.subjectId());
         SchoolClass schoolClass = schoolClassRepository.findById(request.classId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
         Subject subject = subjectRepository.findById(request.subjectId())
@@ -778,7 +905,7 @@ public class TeacherHodService {
     public RecordMarksResponse recordMarks(RecordMarksRequest request, Long actorUserId) {
         Term term = resolveCurrentTerm()
                 .orElseThrow(() -> new BadRequestException("No active academic term configured"));
-        requireTeacherAssignedToClass(actorUserId, term.getId(), request.classId());
+        requireTeacherAssignedToClassAndSubject(actorUserId, term.getId(), request.classId(), request.subjectId());
         SchoolClass schoolClass = schoolClassRepository.findById(request.classId())
                 .orElseThrow(() -> new ResourceNotFoundException("Class not found: " + request.classId()));
         Subject subject = subjectRepository.findById(request.subjectId())
@@ -1098,12 +1225,55 @@ public class TeacherHodService {
         if (isLeadership) {
             return;
         }
+        boolean isHomeroomTeacher = schoolClassRepository.findById(classId)
+                .map(c -> c.getClassTeacher() != null && c.getClassTeacher().getId().equals(actorUserId))
+                .orElse(false);
+        if (isHomeroomTeacher) {
+            return;
+        }
         boolean assignedOnTimetable = timetableSlotRepository
                 .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(termId, actorUserId)
                 .stream()
                 .anyMatch(s -> s.getSchoolClass().getId().equals(classId));
-        if (!assignedOnTimetable) {
-            throw new AccessDeniedException("You can only view or update classes assigned to you on the Master Timetable.");
+        if (assignedOnTimetable) {
+            return;
+        }
+        TeacherProfile tp = teacherProfileRepository.findByUserId(actorUserId).orElse(null);
+        Optional<Term> termOpt = termRepository.findWithYearById(termId);
+        boolean allocatedToClass = tp != null && termOpt.isPresent() && teacherAllocationRepository
+                .findByTeacherIdAndAcademicYearId(tp.getId(), termOpt.get().getAcademicYear().getId())
+                .stream()
+                .anyMatch(a -> a.getSchoolClass().getId().equals(classId));
+        if (!allocatedToClass) {
+            throw new AccessDeniedException("You can only view or update classes assigned to you.");
+        }
+    }
+
+    private void requireTeacherAssignedToClassAndSubject(
+            Long actorUserId, Long termId, Long classId, Long subjectId) {
+        User actor = userRepository.findWithRolesById(actorUserId).orElse(null);
+        if (actor != null && actor.getRoles().stream()
+                .map(Role::getName)
+                .anyMatch(r -> Set.of("HEAD", "DEPUTY_HEAD", "DEPUTY").contains(r))) {
+            return;
+        }
+        boolean onTimetable = timetableSlotRepository
+                .findByTermIdAndTeacherIdOrderByDayOfWeekAscPeriodNumberAsc(termId, actorUserId)
+                .stream()
+                .anyMatch(s -> s.getSchoolClass().getId().equals(classId)
+                        && (s.getSubject().getId().equals(subjectId)
+                            || (s.getSecondarySubject() != null && s.getSecondarySubject().getId().equals(subjectId))));
+        if (onTimetable) {
+            return;
+        }
+        TeacherProfile tp = teacherProfileRepository.findByUserId(actorUserId).orElse(null);
+        Optional<Term> termOpt = termRepository.findWithYearById(termId);
+        boolean allocated = tp != null && termOpt.isPresent() && teacherAllocationRepository
+                .findByTeacherIdAndAcademicYearId(tp.getId(), termOpt.get().getAcademicYear().getId())
+                .stream()
+                .anyMatch(a -> a.getSchoolClass().getId().equals(classId) && a.getSubject().getId().equals(subjectId));
+        if (!allocated) {
+            throw new AccessDeniedException("You can only access or record data for your assigned classes and subjects.");
         }
     }
 
@@ -1162,6 +1332,12 @@ public class TeacherHodService {
         String fullSubject = s.getSecondarySubject() != null
                 ? s.getSubject().getName() + " / " + s.getSecondarySubject().getName()
                 : s.getSubject().getName();
+        String startTime = s.getPeriod() != null
+                ? s.getPeriod().getStartTime().toString().substring(0, 5)
+                : (s.getStartTime() != null ? s.getStartTime() : defaultTimes[0]);
+        String endTime = s.getPeriod() != null
+                ? s.getPeriod().getEndTime().toString().substring(0, 5)
+                : (s.getEndTime() != null ? s.getEndTime() : defaultTimes[1]);
         return new TeacherLessonItem(
                 s.getId(),
                 s.getSchoolClass().getId(),
@@ -1173,8 +1349,8 @@ public class TeacherHodService {
                 display,
                 s.getDayOfWeek(),
                 s.getPeriodNumber(),
-                s.getStartTime() != null ? s.getStartTime() : defaultTimes[0],
-                s.getEndTime() != null ? s.getEndTime() : defaultTimes[1],
+                startTime,
+                endTime,
                 s.getRoom(),
                 registerMarkedToday
         );

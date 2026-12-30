@@ -12,26 +12,27 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as DocumentPicker from 'expo-document-picker';
-import { academicsApi, headApi, seniorMasterApi, teacherHodApi } from '../../api/endpoints';
+import { academicsApi, headApi, schoolPeriodsApi, seniorMasterApi, teacherHodApi } from '../../api/endpoints';
 import {
   DepartmentItem,
   ExerciseTargetResponse,
   LateMarksFollowUpItem,
   ManagedClassItem,
   ManagedTermItem,
+  SchoolPeriodItem,
   SchoolTargetsOverviewResponse,
   StaffMemberResponse,
   SubjectResponse,
   TeacherOptionItem,
   TimetableSlotResponse,
-  TimetableUploadPreviewResponse,
 } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { isHeadRole } from '../../auth/roleTabs';
+import { BellScheduleSection } from '../../components/BellScheduleSection';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { SkeletonCard } from '../../components/SkeletonCard';
+import { TimetableUploadPreviewModal } from '../../components/TimetableUploadPreviewModal';
 import { useApi } from '../../hooks/useApi';
 import { useTheme } from '../../theme/ThemeContext';
 import { RADII, SPACING, TYPOGRAPHY } from '../../theme/tokens';
@@ -106,11 +107,9 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
   const [newSubjectDept, setNewSubjectDept] = useState('');
   const [savingSubject, setSavingSubject] = useState(false);
 
-  // Timetable PDF Upload & Preview state
-  const [uploadingTimetablePdf, setUploadingTimetablePdf] = useState(false);
-  const [timetablePreview, setTimetablePreview] =
-    useState<TimetableUploadPreviewResponse | null>(null);
-  const [publishingTimetable, setPublishingTimetable] = useState(false);
+  // Timetable Upload & Bell Schedule state
+  const [uploadModalVisible, setUploadModalVisible] = useState(false);
+  const [schoolPeriods, setSchoolPeriods] = useState<SchoolPeriodItem[]>([]);
 
   // Exercise Mark Targets (Weekly / Monthly / Termly) + School Thresholds state
   const [exTargetClassId, setExTargetClassId] = useState<number | null>(null);
@@ -402,72 +401,12 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
     }
   };
 
-  const handleUploadTimetablePdf = async () => {
-    setActionError(null);
+  const loadSchoolPeriods = async () => {
     try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'image/*',
-        ],
-        copyToCacheDirectory: true,
-      });
-      if (picked.canceled || !picked.assets?.[0]) return;
-      const asset = picked.assets[0];
-      setUploadingTimetablePdf(true);
-      const preview = await seniorMasterApi.uploadTimetable({
-        uri: asset.uri,
-        name: asset.name || 'timetable.pdf',
-        type: asset.mimeType || 'application/pdf',
-      });
-      setTimetablePreview(preview);
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Unable to read and parse timetable PDF.'
-      );
-    } finally {
-      setUploadingTimetablePdf(false);
-    }
-  };
-
-  const handlePublishTimetablePdf = async () => {
-    if (!timetablePreview) return;
-    const validEntries = timetablePreview.entries.filter(
-      (e) => e.matched && e.classId && e.subjectId
-    );
-    if (validEntries.length === 0) {
-      setActionError('No matched class & subject slots found in the uploaded timetable.');
-      return;
-    }
-    setPublishingTimetable(true);
-    setActionError(null);
-    try {
-      const res = await seniorMasterApi.publishTimetable({
-        replaceExisting: true,
-        entries: validEntries.map((e) => ({
-          classId: e.classId as number,
-          subjectId: e.subjectId as number,
-          secondarySubjectId: e.secondarySubjectId ?? null,
-          teacherId: e.teacherId ?? undefined,
-          dayOfWeek: e.dayOfWeek,
-          periodNumber: e.periodNumber,
-          room: e.room ?? undefined,
-        })),
-      });
-      setNotice(
-        `Implemented ${res.publishedCount} timetable slot(s) from ${timetablePreview.fileName}${
-          res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''
-        }.`
-      );
-      setTimetablePreview(null);
-      await refresh();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : 'Unable to implement parsed timetable.'
-      );
-    } finally {
-      setPublishingTimetable(false);
+      const list = await schoolPeriodsApi.list();
+      setSchoolPeriods(list);
+    } catch {
+      // BellScheduleSection handles its own error display
     }
   };
 
@@ -872,21 +811,20 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
               <View style={styles.stack}>
                 <View style={styles.rowBetween}>
                   <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
-                    Assign Classes &amp; Weekly Timetable
+                    Bell Schedule &amp; Weekly Timetable
                   </Text>
                   <Pressable
-                    disabled={uploadingTimetablePdf}
-                    onPress={() => void handleUploadTimetablePdf()}
+                    onPress={() => {
+                      void loadSchoolPeriods();
+                      setUploadModalVisible(true);
+                    }}
                     style={[
                       styles.primarySmallBtn,
-                      {
-                        backgroundColor: colors.primaryButtonBg,
-                        opacity: uploadingTimetablePdf ? 0.65 : 1,
-                      },
+                      { backgroundColor: colors.primaryButtonBg },
                     ]}
                   >
                     <Ionicons
-                      name="document-attach-outline"
+                      name="cloud-upload-outline"
                       size={15}
                       color={colors.primaryButtonText}
                     />
@@ -896,10 +834,12 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
                         { color: colors.primaryButtonText, fontWeight: '700' },
                       ]}
                     >
-                      {uploadingTimetablePdf ? 'Reading PDF...' : 'Upload Timetable PDF'}
+                      Upload Timetable
                     </Text>
                   </Pressable>
                 </View>
+
+                <BellScheduleSection onScheduleUpdated={setSchoolPeriods} />
 
                 {/* Class Selector */}
                 <ScrollView
@@ -2090,111 +2030,18 @@ export function ManageSchoolScreen({ initialSection = 'TERMS' }: ManageSchoolScr
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Timetable PDF Upload Preview & Implement Modal */}
-      <Modal
-        visible={timetablePreview !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTimetablePreview(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={() => setTimetablePreview(null)} />
-          <View
-            style={[
-              styles.modalCard,
-              { backgroundColor: colors.card, borderColor: colors.border, maxHeight: '82%' },
-            ]}
-          >
-            <View style={styles.rowBetween}>
-              <View style={styles.flex}>
-                <Text style={[TYPOGRAPHY.sectionTitle, { color: colors.textPrimary }]}>
-                  Timetable PDF Preview
-                </Text>
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                  {timetablePreview?.fileName} · {timetablePreview?.matchedCount ?? 0} of{' '}
-                  {timetablePreview?.parsedCount ?? 0} slots matched
-                </Text>
-              </View>
-              <Pressable onPress={() => setTimetablePreview(null)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {timetablePreview && timetablePreview.warnings.length > 0 ? (
-              <View
-                style={[
-                  styles.notice,
-                  { backgroundColor: colors.errorBg, borderColor: colors.error },
-                ]}
-              >
-                {timetablePreview.warnings.slice(0, 3).map((w, idx) => (
-                  <Text key={idx} style={[TYPOGRAPHY.caption, { color: colors.error }]}>
-                    • {w}
-                  </Text>
-                ))}
-              </View>
-            ) : null}
-
-            <ScrollView style={{ maxHeight: 280 }} contentContainerStyle={{ gap: 6 }}>
-              {(timetablePreview?.entries ?? []).slice(0, 40).map((entry, idx) => (
-                <View
-                  key={idx}
-                  style={[
-                    styles.rowBetween,
-                    {
-                      padding: 8,
-                      borderRadius: RADII.sm,
-                      borderWidth: 1,
-                      borderColor: entry.matched ? colors.border : colors.error,
-                    },
-                  ]}
-                >
-                  <View style={styles.flex}>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary, fontWeight: '700' }]}>
-                      {entry.className} · {entry.dayOfWeek.slice(0, 3)} P{entry.periodNumber} ·{' '}
-                      {entry.subjectName}
-                    </Text>
-                    <Text style={[TYPOGRAPHY.caption, { color: colors.textSecondary }]}>
-                      {entry.teacherName || 'Unassigned'}
-                      {entry.warning ? ` · ${entry.warning}` : ''}
-                    </Text>
-                  </View>
-                </View>
-              ))}
-            </ScrollView>
-
-            <View style={styles.rowGap}>
-              <Pressable
-                onPress={() => setTimetablePreview(null)}
-                style={[styles.secondaryBtn, styles.flex, { borderColor: colors.border }]}
-              >
-                <Text style={[TYPOGRAPHY.caption, { color: colors.textPrimary }]}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={publishingTimetable}
-                onPress={() => void handlePublishTimetablePdf()}
-                style={[
-                  styles.primaryBtn,
-                  styles.flex,
-                  {
-                    backgroundColor: colors.primaryButtonBg,
-                    opacity: publishingTimetable ? 0.65 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    TYPOGRAPHY.caption,
-                    { color: colors.primaryButtonText, fontWeight: '700' },
-                  ]}
-                >
-                  {publishingTimetable ? 'Implementing...' : 'Implement Timetable'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <TimetableUploadPreviewModal
+        visible={uploadModalVisible}
+        onClose={() => setUploadModalVisible(false)}
+        onSaved={(msg) => {
+          setNotice(msg);
+          void refresh();
+        }}
+        periods={schoolPeriods}
+        classes={data?.classes ?? []}
+        subjects={data?.subjects ?? []}
+        teachers={data?.teachers ?? []}
+      />
     </ScrollView>
   );
 }
